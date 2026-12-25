@@ -5,17 +5,29 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="description" content="FOSTRA — The Fourteenth Generation. Ruang sosial digital eksklusif generasi ke-14." />
   <meta name="theme-color" content="#060b14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="FOSTRA" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="FOSTRA — The Fourteenth Generation" />
   <meta property="og:description" content="Ruang sosial digital eksklusif keluarga besar FOSTRA Gen 14." />
+  <meta name="twitter:card" content="summary_large_image" />
   <title>FOSTRA — The Fourteenth Generation</title>
   <link rel="icon" type="image/png" href="assets/fostra-emblem.png" />
+  <link rel="apple-touch-icon" href="assets/fostra-emblem.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <noscript>
+    <div style="position:fixed;inset:0;display:grid;place-items:center;background:#060b14;color:#e2e8f0;font-family:system-ui,sans-serif;text-align:center;padding:24px;z-index:9999;">
+      <p>Aktifkan JavaScript di browser untuk menggunakan aplikasi <strong>FOSTRA</strong>.</p>
+    </div>
+  </noscript>
   <!-- Subtle Animated Ambient Background -->
   <canvas id="bg-canvas" aria-hidden="true"></canvas>
   <div class="ambient-glow ambient-glow-1" aria-hidden="true"></div>

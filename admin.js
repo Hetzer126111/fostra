@@ -1611,6 +1611,8 @@
     };
     var sizeKb = (dbStats.bytes / 1024).toFixed(1);
     var isSrv = dbStats.mode === 'sqlite-server';
+    var isRemoteHost = !isSrv && (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+      ['localhost', '127.0.0.1', '[::1]'].indexOf(window.location.hostname) === -1;
 
     box.innerHTML =
       '<div class="panel-card">' +
@@ -1629,7 +1631,9 @@
         '</div>' +
         (isSrv
           ? '<p style="margin:0;color:#a7f3d0;font-size:12.5px;">✓ Terhubung langsung ke file <strong>fostra.sqlite</strong> di disk melalui Windows SQLite3 (' + C.escapeHtml(dbStats.info.sqliteVersion || '') + '). Setiap pesan dan perubahan otomatis tersimpan ke database SQLite asli!</p>'
-          : '<p style="margin:0;color:var(--text-secondary);font-size:12.5px;">Berjalan offline dengan <strong>IndexedDB</strong> (5 tabel relasional, kapasitas jauh lebih besar dari localStorage). Untuk terhubung langsung ke file <strong>fostra.sqlite</strong>, jalankan <code>Mulai-FOSTRA-SQLite.bat</code> di folder Downloads.</p>') +
+          : isRemoteHost
+            ? '<p style="margin:0;color:var(--text-secondary);font-size:12.5px;">Berjalan di hosting statis dengan <strong>IndexedDB</strong> (5 tabel relasional di browser ini). Data tersimpan terpisah per perangkat/browser — gunakan fitur ekspor <strong>.sql</strong> atau <strong>.json</strong> di bawah untuk backup.</p>'
+            : '<p style="margin:0;color:var(--text-secondary);font-size:12.5px;">Berjalan offline dengan <strong>IndexedDB</strong> (5 tabel relasional, kapasitas jauh lebih besar dari localStorage). Untuk terhubung langsung ke file <strong>fostra.sqlite</strong>, jalankan <code>Mulai-FOSTRA-SQLite.bat</code> di folder Downloads.</p>') +
       '</div>' +
 
       '<div class="panel-card"><h3>Konsol Query SQL (Read-Only Inspector)</h3>' +

@@ -469,12 +469,14 @@
           }
         });
       }
-      // Offline mode: IndexedDB (SQLite-compatible local DB)
+      // Browser-local mode: IndexedDB (SQLite-compatible local DB)
+      var isRemoteHost = (window.location.protocol === 'http:' || window.location.protocol === 'https:') &&
+        ['localhost', '127.0.0.1', '[::1]'].indexOf(window.location.hostname) === -1;
       return openIdb().then(function (db) {
         idb = db;
         mode = 'indexeddb';
         dbInfo = {
-          engine: 'IndexedDB (SQLite-Compatible · Offline)',
+          engine: isRemoteHost ? 'IndexedDB (Lokal Browser)' : 'IndexedDB (SQLite-Compatible · Offline)',
           file: IDB_NAME + ' (5 Tabel Relasional)',
           sqliteVersion: null
         };

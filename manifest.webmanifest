@@ -1,0 +1,20 @@
+{
+  "name": "FOSTRA — The Fourteenth Generation",
+  "short_name": "FOSTRA",
+  "description": "Ruang sosial digital eksklusif keluarga besar FOSTRA Gen 14.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#060b14",
+  "theme_color": "#060b14",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "assets/fostra-emblem.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
