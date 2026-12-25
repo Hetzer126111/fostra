@@ -59,6 +59,98 @@
     return ((num >> 16) & 255) + ', ' + ((num >> 8) & 255) + ', ' + (num & 255);
   }
 
+  function hslToHex(h, s, l) {
+    h = ((h % 360) + 360) % 360;
+    s = Math.max(0, Math.min(100, s)) / 100;
+    l = Math.max(0, Math.min(100, l)) / 100;
+    var c = (1 - Math.abs(2 * l - 1)) * s;
+    var x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    var m = l - c / 2;
+    var r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    var toHex = function (v) { return Math.round((v + m) * 255).toString(16).padStart(2, '0'); };
+    return '#' + toHex(r) + toHex(g) + toHex(b);
+  }
+
+  function hexToHue(hex) {
+    var rgb = hexToRgb(hex).split(',').map(function (n) { return parseInt(n.trim(), 10) / 255; });
+    var r = rgb[0], g = rgb[1], b = rgb[2];
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+    if (d === 0) return 0;
+    var h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return ((h * 60) + 360) % 360;
+  }
+
+  function lightenHex(hex, amount) {
+    var rgb = hexToRgb(hex).split(',').map(function (n) { return parseInt(n.trim(), 10); });
+    var t = Math.max(0, Math.min(1, amount == null ? 0.32 : amount));
+    var mix = function (v) { return Math.round(v + (255 - v) * t).toString(16).padStart(2, '0'); };
+    return '#' + mix(rgb[0]) + mix(rgb[1]) + mix(rgb[2]);
+  }
+
+  function hueDistance(a, b) {
+    var d = Math.abs(a - b) % 360;
+    return d > 180 ? 360 - d : d;
+  }
+
+  function randomAccountColor(excludeColors) {
+    var usedHues = (excludeColors || []).map(hexToHue);
+    var bestHue = Math.floor(Math.random() * 360);
+    var bestMinDist = -1;
+    var minTarget = usedHues.length < 18 ? 16 : 8;
+    for (var attempt = 0; attempt < 36; attempt++) {
+      var h = Math.floor(Math.random() * 360);
+      var minD = usedHues.length ? Math.min.apply(null, usedHues.map(function (uh) { return hueDistance(h, uh); })) : 180;
+      if (minD >= minTarget) { bestHue = h; break; }
+      if (minD > bestMinDist) { bestMinDist = minD; bestHue = h; }
+    }
+    var s = 64 + Math.floor(Math.random() * 22); // 64-85% vibrant
+    var l = 42 + Math.floor(Math.random() * 11); // 42-52% crisp white-text contrast
+    return hslToHex(bestHue, s, l);
+  }
+
+  function assignRandomColors(users, forceAll) {
+    if (!Array.isArray(users)) return;
+    var used = [];
+    // Shuffle order of hue spacing so colors aren't correlated with list order
+    var indices = users.map(function (_, i) { return i; });
+    for (var i = indices.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = indices[i]; indices[i] = indices[j]; indices[j] = tmp;
+    }
+    indices.forEach(function (idx) {
+      var u = users[idx];
+      if (!u) return;
+      if (!forceAll && u.color) { used.push(u.color); return; }
+      var col = randomAccountColor(used);
+      u.color = col;
+      used.push(col);
+    });
+  }
+
+  function renderAvatarInner(user) {
+    if (user && user.avatar) {
+      return '<img class="avatar-img" src="' + escapeHtml(user.avatar) + '" alt="' + escapeHtml(user.displayName || '') + '" />';
+    }
+    return escapeHtml(user && user.displayName ? user.displayName.charAt(0) : '?');
+  }
+
+  function applyAvatarToElement(el, user) {
+    if (!el) return;
+    var color = (user && user.color) || '#64748b';
+    el.style.background = color;
+    if (user && user.avatar) {
+      el.innerHTML = '<img class="avatar-img" src="' + escapeHtml(user.avatar) + '" alt="' + escapeHtml(user.displayName || '') + '" />';
+    } else {
+      el.textContent = user && user.displayName ? user.displayName.charAt(0) : '?';
+    }
+  }
+
   function formatTime(ts) {
     var d = new Date(ts);
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -112,7 +204,8 @@
         announcementDismissible: true,
         adminPinHash: DEFAULT_PIN_HASH,
         hiddenLogoTapEnabled: true,
-        hiddenShortcutEnabled: true
+        hiddenShortcutEnabled: true,
+        accountColorsRandomized: true
       },
       users: [
           {
@@ -480,20 +573,42 @@
     };
   }
 
+  function createFreshDefaultState() {
+    var fresh = getDefaultState();
+    assignRandomColors(fresh.users, true);
+    fresh.settings.accountColorsRandomized = true;
+    return fresh;
+  }
+
+  function ensureRandomColorsMigration(st) {
+    if (!st || !st.settings || !Array.isArray(st.users)) return false;
+    if (!st.settings.accountColorsRandomized) {
+      assignRandomColors(st.users, true);
+      st.settings.accountColorsRandomized = true;
+      return true;
+    }
+    return false;
+  }
+
   function loadState() {
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return getDefaultState();
+      if (!raw) return createFreshDefaultState();
       var parsed = JSON.parse(raw);
       var def = getDefaultState();
+      var hadFlag = parsed.settings && typeof parsed.settings.accountColorsRandomized === 'boolean';
       parsed.settings = Object.assign({}, def.settings, parsed.settings || {});
+      if (!hadFlag) parsed.settings.accountColorsRandomized = false;
       parsed.users = Array.isArray(parsed.users) ? parsed.users : def.users;
       parsed.channels = Array.isArray(parsed.channels) ? parsed.channels : def.channels;
       parsed.messages = Array.isArray(parsed.messages) ? parsed.messages : def.messages;
       parsed.logs = Array.isArray(parsed.logs) ? parsed.logs : def.logs;
+      if (ensureRandomColorsMigration(parsed)) {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed)); } catch (e) {}
+      }
       return parsed;
     } catch (e) {
-      return getDefaultState();
+      return createFreshDefaultState();
     }
   }
 
@@ -1029,13 +1144,19 @@
       global.FostraDB.init(state, function (loadedState) {
         var def = getDefaultState();
         if (loadedState && loadedState.users) {
+          var hadFlag = loadedState.settings && typeof loadedState.settings.accountColorsRandomized === 'boolean';
           loadedState.settings = Object.assign({}, def.settings, loadedState.settings || {});
+          if (!hadFlag) loadedState.settings.accountColorsRandomized = false;
           loadedState.users = Array.isArray(loadedState.users) ? loadedState.users : def.users;
           loadedState.channels = Array.isArray(loadedState.channels) ? loadedState.channels : def.channels;
           loadedState.messages = Array.isArray(loadedState.messages) ? loadedState.messages : def.messages;
           loadedState.logs = Array.isArray(loadedState.logs) ? loadedState.logs : def.logs;
+          var migrated = ensureRandomColorsMigration(loadedState);
           state = loadedState;
           try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+          if (migrated && global.FostraDB && global.FostraDB.persist) {
+            global.FostraDB.persist(state);
+          }
           applyTheme();
           notifySync('state', { source: 'db' });
         }
@@ -1053,12 +1174,17 @@
     escapeHtml: escapeHtml,
     formatMarkdown: formatMarkdown,
     hexToRgb: hexToRgb,
+    lightenHex: lightenHex,
+    randomAccountColor: randomAccountColor,
+    assignRandomColors: assignRandomColors,
+    renderAvatarInner: renderAvatarInner,
+    applyAvatarToElement: applyAvatarToElement,
     formatTime: formatTime,
     formatDateLabel: formatDateLabel,
     formatFullDateTime: formatFullDateTime,
     getState: function () { return state; },
     setState: function (next) { state = next; saveState(); applyTheme(); notifySync('state', {}); },
-    resetState: function () { state = getDefaultState(); saveState(); applyTheme(); notifySync('state', {}); },
+    resetState: function () { state = createFreshDefaultState(); saveState(); applyTheme(); notifySync('state', {}); },
     saveState: saveState,
     addLog: addLog,
     onSync: onSync,

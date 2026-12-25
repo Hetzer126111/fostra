@@ -16,6 +16,10 @@
   var activeTypers = {}; // userId -> { name, roomId, expireAt }
   var unreadCounts = {}; // roomId -> count
   var isRegisterMode = false;
+  var activeProfileUserId = null;
+  var profileEditMode = false;
+  var profileDraftColor = null;
+  var profileDraftAvatar = undefined; // undefined = keep current, '' = remove, dataUrl = new photo
 
   var EMOJIS = [
     '😀','😄','😂','🤣','😊','😍','🥰','😎','🤩','🤔',
@@ -87,6 +91,15 @@
       C.setActiveRoomId(active);
     }
 
+    var hashMatch = decodeProfileFromHash();
+    if (hashMatch) {
+      openProfilePage(hashMatch.id, false, true);
+    } else {
+      activeProfileUserId = null;
+      profileEditMode = false;
+      syncViewMode();
+    }
+
     renderAll();
     scrollToBottom(true);
   }
@@ -100,6 +113,9 @@
       C.saveState();
     }
     C.saveSession(null, false);
+    activeProfileUserId = null;
+    profileEditMode = false;
+    clearProfileHash();
     showScreen('login-screen');
     refreshLoginScreen();
     if (reason) showLoginAlert(reason, 'warning');
@@ -191,7 +207,7 @@
         showLoginAlert('Username @' + uname + ' sudah digunakan.');
         return;
       }
-      var color = C.AVATAR_COLORS[Math.floor(Math.random() * C.AVATAR_COLORS.length)];
+      var color = C.randomAccountColor(s.users.map(function (u) { return u.color; }));
       var newUser = {
         id: C.uid('u'),
         username: uname,
@@ -205,6 +221,7 @@
         nickname: '',
         bio: 'Anggota baru FOSTRA.',
         color: color,
+        avatar: '',
         status: 'online',
         banned: false,
         banReason: '',
@@ -237,7 +254,7 @@
     });
     document.getElementById('channel-count-badge').textContent = s.channels.length;
     chList.innerHTML = channels.map(function (c) {
-      var isAct = active === c.id;
+      var isAct = !activeProfileUserId && active === c.id;
       var unread = unreadCounts[c.id] || 0;
       return '<button type="button" class="nav-item' + (isAct ? ' active' : '') + '" data-room="' + c.id + '">' +
         '<span class="nav-item-icon">' + C.escapeHtml(c.icon || '#') + '</span>' +
@@ -264,11 +281,11 @@
 
     dmList.innerHTML = others.map(function (u) {
       var dmId = C.getDmRoomId(me.id, u.id);
-      var isAct = active === dmId;
+      var isAct = !activeProfileUserId && active === dmId;
       var unread = unreadCounts[dmId] || 0;
       return '<button type="button" class="nav-item' + (isAct ? ' active' : '') + '" data-dm="' + dmId + '">' +
         '<div class="avatar-wrap">' +
-          '<div class="avatar avatar-sm" style="background:' + u.color + '">' + C.escapeHtml(u.displayName.charAt(0)) + '</div>' +
+          '<div class="avatar avatar-sm" style="background:' + C.escapeHtml(u.color) + '">' + C.renderAvatarInner(u) + '</div>' +
           '<span class="presence-dot ' + (u.status || 'offline') + '"></span>' +
         '</div>' +
         '<div style="min-width:0;flex:1;">' +
@@ -288,8 +305,7 @@
 
     // Current User Dock
     var meAv = document.getElementById('me-avatar');
-    meAv.textContent = me.displayName.charAt(0);
-    meAv.style.background = me.color;
+    C.applyAvatarToElement(meAv, me);
     document.getElementById('me-status-dot').className = 'presence-dot ' + (me.status || 'online');
     document.getElementById('me-display-name').textContent = me.displayName;
     var statusLabel = me.status === 'away' ? 'Sibuk' : me.status === 'offline' ? 'Offline' : 'Online';
@@ -297,6 +313,10 @@
   }
 
   function selectRoom(roomId) {
+    activeProfileUserId = null;
+    profileEditMode = false;
+    clearProfileHash();
+    syncViewMode();
     C.setActiveRoomId(roomId);
     unreadCounts[roomId] = 0;
     replyToId = null;
@@ -352,11 +372,32 @@
     var s = C.getState();
     var meta = getActiveRoomMeta();
     var iconEl = document.getElementById('active-room-icon');
-    iconEl.textContent = meta.icon;
-    iconEl.style.background = meta.type === 'dm' ? meta.color : '';
-    iconEl.style.color = meta.type === 'dm' ? '#fff' : '';
+    if (meta.type === 'dm' && meta.peer) {
+      C.applyAvatarToElement(iconEl, meta.peer);
+      iconEl.style.color = '#fff';
+      iconEl.style.cursor = 'pointer';
+      iconEl.title = 'Lihat profil ' + meta.peer.displayName;
+      iconEl.onclick = function () { openProfilePage(meta.peer.id, false); };
+    } else {
+      iconEl.textContent = meta.icon;
+      iconEl.style.background = meta.type === 'dm' ? meta.color : '';
+      iconEl.style.color = meta.type === 'dm' ? '#fff' : '';
+      iconEl.style.cursor = 'default';
+      iconEl.title = '';
+      iconEl.onclick = null;
+    }
 
-    document.getElementById('active-room-name').textContent = meta.name;
+    var roomNameEl = document.getElementById('active-room-name');
+    roomNameEl.textContent = meta.name;
+    if (meta.type === 'dm' && meta.peer) {
+      roomNameEl.classList.add('clickable-profile');
+      roomNameEl.title = 'Lihat profil ' + meta.peer.displayName;
+      roomNameEl.onclick = function () { openProfilePage(meta.peer.id, false); };
+    } else {
+      roomNameEl.classList.remove('clickable-profile');
+      roomNameEl.title = '';
+      roomNameEl.onclick = null;
+    }
     document.getElementById('active-room-desc').textContent = meta.desc;
 
     var lockBadge = document.getElementById('active-room-lock-badge');
@@ -507,17 +548,21 @@
         (canEdit ? '<button type="button" class="msg-act-btn" data-edit="' + m.id + '" title="Edit">✏️</button>' : '') +
         (canDel ? '<button type="button" class="msg-act-btn del" data-del="' + m.id + '" title="Hapus">🗑</button>' : '');
 
+      var authorNameStyle = author ? ' style="color:' + C.escapeHtml(C.lightenHex(authorColor, 0.34)) + '"' : '';
+      var authorAttr = author ? ' data-open-profile="' + author.id + '"' : '';
+      var clickableCls = author ? ' clickable-profile' : '';
+
       return divider +
         '<div class="msg-row' + (grouped ? ' grouped' : '') + (m.pinned ? ' pinned' : '') + '" id="msg-' + m.id + '">' +
           '<div class="msg-avatar-col">' +
             (grouped
               ? '<span class="msg-hover-time">' + C.formatTime(m.createdAt) + '</span>'
-              : '<div class="avatar avatar-md" style="background:' + authorColor + '">' + C.escapeHtml(authorName.charAt(0)) + '</div>') +
+              : '<div class="avatar avatar-md' + clickableCls + '"' + authorAttr + ' style="background:' + C.escapeHtml(authorColor) + '" title="' + (author ? 'Lihat profil ' + C.escapeHtml(authorName) : '') + '">' + C.renderAvatarInner(author) + '</div>') +
           '</div>' +
           '<div class="msg-body-col">' +
             (grouped ? '' :
               '<div class="msg-header">' +
-                '<span class="msg-author">' + C.escapeHtml(authorName) + '</span>' +
+                '<span class="msg-author' + clickableCls + '"' + authorAttr + authorNameStyle + '>' + C.escapeHtml(authorName) + '</span>' +
                 (authorNick ? '<span class="mono-dim">(' + C.escapeHtml(authorNick) + ')</span>' : '') +
                 '<span class="msg-time">' + C.formatTime(m.createdAt) + '</span>' +
                 (m.pinned ? '<span class="mini-badge member">📌 Disematkan</span>' : '') +
@@ -556,6 +601,9 @@
     });
     container.querySelectorAll('[data-lightbox]').forEach(function (img) {
       img.addEventListener('click', function () { C.openLightbox(img.src); });
+    });
+    container.querySelectorAll('[data-open-profile]').forEach(function (el) {
+      el.addEventListener('click', function () { openProfilePage(el.getAttribute('data-open-profile'), false); });
     });
   }
 
@@ -611,16 +659,21 @@
       if (users.length === 0) return '';
       return '<div><div class="member-group-title">' + label + ' — ' + users.length + '</div>' +
         users.map(function (u) {
-          return '<button type="button" class="member-item" data-dm-user="' + u.id + '" title="Klik untuk kirim DM">' +
-            '<div class="avatar-wrap">' +
-              '<div class="avatar avatar-sm" style="background:' + u.color + '">' + C.escapeHtml(u.displayName.charAt(0)) + '</div>' +
-              '<span class="presence-dot ' + (u.status || 'offline') + '"></span>' +
-            '</div>' +
-            '<div class="member-item-meta">' +
-              '<div class="member-item-name"><span>' + C.escapeHtml(u.displayName) + '</span>' +
-              (u.nickname ? '<span class="mono-dim">(' + C.escapeHtml(u.nickname) + ')</span>' : '') + '</div>' +
-              '<div class="member-item-bio">' + C.escapeHtml(u.bio || '@' + u.username) + '</div>' +
-            '</div></button>';
+          var isMe = u.id === me.id;
+          return '<div class="member-item-row">' +
+            '<button type="button" class="member-item" data-profile-user="' + u.id + '" title="Lihat profil ' + C.escapeHtml(u.displayName) + '">' +
+              '<div class="avatar-wrap">' +
+                '<div class="avatar avatar-sm" style="background:' + C.escapeHtml(u.color) + '">' + C.renderAvatarInner(u) + '</div>' +
+                '<span class="presence-dot ' + (u.status || 'offline') + '"></span>' +
+              '</div>' +
+              '<div class="member-item-meta">' +
+                '<div class="member-item-name"><span style="color:' + C.escapeHtml(C.lightenHex(u.color, 0.36)) + '">' + C.escapeHtml(u.displayName) + '</span>' +
+                (u.nickname ? '<span class="mono-dim">(' + C.escapeHtml(u.nickname) + ')</span>' : '') + '</div>' +
+                '<div class="member-item-bio">' + C.escapeHtml(u.bio || '@' + u.username) + '</div>' +
+              '</div>' +
+            '</button>' +
+            (isMe ? '' : '<button type="button" class="icon-btn sm member-dm-btn" data-dm-user="' + u.id + '" title="Kirim DM">💬</button>') +
+          '</div>';
         }).join('') + '</div>';
     }
 
@@ -632,6 +685,12 @@
       renderGroup(online, 'ONLINE') +
       renderGroup(offline, 'OFFLINE');
 
+    body.querySelectorAll('[data-profile-user]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        openProfilePage(btn.getAttribute('data-profile-user'), false);
+        if (window.innerWidth <= 1024) document.getElementById('right-drawer').classList.add('closed');
+      });
+    });
     body.querySelectorAll('[data-dm-user]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         var targetId = btn.getAttribute('data-dm-user');
@@ -831,44 +890,390 @@
     document.getElementById('composer-counter').textContent = inp.value.length + ' / ' + (s.settings.maxMessageLength || 2000);
   }
 
-  /* ── Profile Modal ────────────────────────────────────── */
-  function openProfileModal() {
-    var me = C.getCurrentUser();
-    if (!me) return;
-    var modal = document.getElementById('profile-modal');
-    var av = document.getElementById('prof-avatar-preview');
-    av.textContent = me.displayName.charAt(0);
-    av.style.background = me.color;
-    document.getElementById('prof-handle-preview').textContent = '@' + me.username;
-    document.getElementById('prof-nick-preview').textContent = me.nickname ? 'Julukan: ' + me.nickname : '';
-    document.getElementById('prof-name').value = me.displayName;
-    document.getElementById('prof-nickname').value = me.nickname || '';
-    document.getElementById('prof-email').value = me.email || '';
-    document.getElementById('prof-phone').value = me.phone || '';
-    document.getElementById('prof-address').value = me.address || '';
-    document.getElementById('prof-bio').value = me.bio || '';
-    document.getElementById('prof-status').value = me.status || 'online';
-    document.getElementById('prof-new-pw').value = '';
+  /* ── Dedicated Account Profile Page ───────────────────── */
+  function decodeProfileFromHash() {
+    var h = String(window.location.hash || '');
+    var m = h.match(/^#profile\/([^/?#]+)$/i);
+    if (!m) return null;
+    try {
+      var uname = decodeURIComponent(m[1]);
+      return C.getUserByUsername(uname);
+    } catch (e) {
+      return null;
+    }
+  }
 
-    var sw = document.getElementById('prof-color-swatches');
-    sw.innerHTML = C.AVATAR_COLORS.map(function (col) {
-      return '<button type="button" class="swatch' + (col === me.color ? ' active' : '') + '" data-col="' + col + '" style="background:' + col + '"></button>';
-    }).join('');
-    sw.dataset.selected = me.color;
-    sw.querySelectorAll('.swatch').forEach(function (b) {
-      b.addEventListener('click', function () {
-        sw.querySelectorAll('.swatch').forEach(function (x) { x.classList.remove('active'); });
-        b.classList.add('active');
-        sw.dataset.selected = b.getAttribute('data-col');
-        av.style.background = b.getAttribute('data-col');
+  function setProfileHash(username) {
+    var target = '#profile/' + encodeURIComponent(username);
+    if (window.location.hash !== target) {
+      try { history.pushState(null, '', target); } catch (e) { window.location.hash = target; }
+    }
+  }
+
+  function clearProfileHash() {
+    if (/^#profile\//i.test(window.location.hash || '')) {
+      try { history.replaceState(null, '', window.location.pathname + window.location.search); }
+      catch (e) { window.location.hash = ''; }
+    }
+  }
+
+  function syncViewMode() {
+    var chatView = document.getElementById('chat-view');
+    var profilePage = document.getElementById('profile-page');
+    var showingProfile = !!activeProfileUserId;
+    if (chatView) chatView.classList.toggle('hidden', showingProfile);
+    if (profilePage) profilePage.classList.toggle('hidden', !showingProfile);
+  }
+
+  function openProfilePage(userId, editMode, skipHash) {
+    var user = C.getUserById(userId);
+    var me = C.getCurrentUser();
+    if (!user || !me) return;
+    var canEdit = user.id === me.id || C.isAdminUnlocked();
+    activeProfileUserId = user.id;
+    profileEditMode = !!(editMode && canEdit);
+    profileDraftColor = user.color;
+    profileDraftAvatar = undefined;
+    if (!skipHash) setProfileHash(user.username);
+    syncViewMode();
+    renderSidebar();
+    renderProfilePage();
+  }
+
+  function closeProfilePage() {
+    activeProfileUserId = null;
+    profileEditMode = false;
+    profileDraftColor = null;
+    profileDraftAvatar = undefined;
+    clearProfileHash();
+    syncViewMode();
+    renderAll();
+  }
+
+  function formatStatusBadge(status) {
+    if (status === 'away') return { dot: 'away', label: 'Sibuk / AFK' };
+    if (status === 'offline') return { dot: 'offline', label: 'Offline' };
+    return { dot: 'online', label: 'Online' };
+  }
+
+  function renderProfilePage() {
+    var page = document.getElementById('profile-page');
+    var me = C.getCurrentUser();
+    var user = activeProfileUserId ? C.getUserById(activeProfileUserId) : null;
+    if (!page || !me) return;
+    if (!user) {
+      closeProfilePage();
+      return;
+    }
+
+    var s = C.getState();
+    var isSelf = user.id === me.id;
+    var canEdit = isSelf || C.isAdminUnlocked();
+    if (profileEditMode && !canEdit) profileEditMode = false;
+
+    var displayColor = (profileEditMode && profileDraftColor) ? profileDraftColor : (user.color || '#06b6d4');
+    var displayAvatar = (profileEditMode && profileDraftAvatar !== undefined) ? profileDraftAvatar : (user.avatar || '');
+    var previewUser = { displayName: user.displayName, color: displayColor, avatar: displayAvatar };
+    var stBadge = formatStatusBadge(user.status);
+    var msgCount = s.messages.filter(function (m) { return m.userId === user.id; }).length;
+    var joinedDate = user.createdAt ? new Date(user.createdAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+    var lastActive = user.lastSeen ? C.formatFullDateTime(user.lastSeen) : '-';
+
+    var headerHtml =
+      '<div class="profile-topbar">' +
+        '<div class="profile-topbar-left">' +
+          '<button id="btn-prof-mobile-menu" class="icon-btn mobile-only" type="button" aria-label="Buka menu">' +
+            '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>' +
+          '</button>' +
+          '<button id="btn-prof-back" class="btn btn-ghost btn-sm" type="button">← Kembali</button>' +
+          '<div class="profile-topbar-title">' +
+            '<h2>' + (profileEditMode ? 'Edit Profil' : 'Halaman Profil') + '</h2>' +
+            '<p>#profile/' + C.escapeHtml(user.username) + '</p>' +
+          '</div>' +
+        '</div>' +
+        '<div class="profile-topbar-actions">' +
+          '<button id="btn-prof-copy-link" class="btn btn-ghost btn-sm" type="button" title="Salin tautan profil">🔗 Salin Link</button>' +
+          (canEdit && !profileEditMode ? '<button id="btn-prof-start-edit-top" class="btn btn-primary btn-sm" type="button">✏️ Edit Profil</button>' : '') +
+        '</div>' +
+      '</div>';
+
+    var heroActions = '';
+    if (profileEditMode) {
+      heroActions = '<button id="btn-prof-cancel-top" class="btn btn-ghost btn-sm" type="button">Batal Edit</button>';
+    } else {
+      if (!isSelf) {
+        heroActions += '<button id="btn-prof-send-dm" class="btn btn-primary btn-sm" type="button">💬 Kirim Pesan</button>';
+      }
+      if (canEdit) {
+        heroActions += '<button id="btn-prof-start-edit" class="btn ' + (isSelf ? 'btn-primary' : 'btn-ghost') + ' btn-sm" type="button">✏️ Edit Profil</button>';
+      }
+    }
+
+    var heroHtml =
+      '<div class="profile-hero-card" style="--profile-color:' + C.escapeHtml(displayColor) + ';">' +
+        '<div id="pp-banner" class="profile-banner" style="background:linear-gradient(135deg,' + C.escapeHtml(displayColor) + ' 0%,#0f172a 100%);">' +
+          '<div class="profile-banner-pill">' +
+            '<span id="pp-banner-dot" class="profile-color-dot" style="background:' + C.escapeHtml(displayColor) + ';"></span>' +
+            '<span id="pp-banner-hex">' + C.escapeHtml(displayColor.toUpperCase()) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="profile-hero-body">' +
+          '<div class="profile-hero-top">' +
+            '<div class="profile-avatar-frame">' +
+              '<div id="pp-avatar-preview" class="avatar avatar-2xl" style="background:' + C.escapeHtml(displayColor) + ';">' + C.renderAvatarInner(previewUser) + '</div>' +
+              '<span class="presence-dot ' + stBadge.dot + '"></span>' +
+            '</div>' +
+            '<div class="profile-hero-actions">' + heroActions + '</div>' +
+          '</div>' +
+          '<div class="profile-identity">' +
+            '<h1>' +
+              '<span id="pp-name-preview" style="color:' + C.escapeHtml(C.lightenHex(displayColor, 0.36)) + ';">' + C.escapeHtml(user.displayName) + '</span>' +
+              (user.banned ? '<span class="mini-badge banned">DIBLOKIR</span>' : '') +
+              (isSelf ? '<span class="mini-badge member">Akun Saya</span>' : '') +
+            '</h1>' +
+            '<div class="profile-handle-row">' +
+              '<span class="mono-dim" style="font-size:12.5px;">@' + C.escapeHtml(user.username) + '</span>' +
+              (user.nickname ? '<span>·</span><span>Julukan: <strong>' + C.escapeHtml(user.nickname) + '</strong></span>' : '') +
+              '<span>·</span><span>' + C.escapeHtml(stBadge.label) + '</span>' +
+            '</div>' +
+            (profileEditMode ? '' :
+              (user.bio
+                ? '<p class="profile-bio-text">' + C.formatMarkdown(user.bio) + '</p>'
+                : '<p class="profile-bio-text profile-bio-empty">Belum ada bio yang ditulis.</p>')) +
+          '</div>' +
+        '</div>' +
+      '</div>';
+
+    var bodyHtml = '';
+    if (profileEditMode) {
+      bodyHtml =
+        '<form id="profile-page-form" class="profile-card">' +
+          '<h3>Ubah Informasi & Tampilan Profil</h3>' +
+          '<div class="field">' +
+            '<label>Foto Profil (opsional)</label>' +
+            '<div class="profile-avatar-actions">' +
+              '<input id="pp-avatar-file" type="file" accept="image/*" hidden />' +
+              '<button id="btn-pp-upload-avatar" class="btn btn-ghost btn-sm" type="button">📷 Unggah Foto</button>' +
+              '<button id="btn-pp-remove-avatar" class="btn btn-ghost btn-sm' + (displayAvatar ? '' : ' hidden') + '" type="button">Hapus Foto</button>' +
+              '<span class="mono-dim">Kosongkan untuk memakai inisial berwarna</span>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="field">' +
+            '<label>Warna Akun</label>' +
+            '<div class="profile-color-controls">' +
+              '<button id="btn-pp-random-color" class="btn btn-ghost btn-sm" type="button">🎲 Acak Warna</button>' +
+              '<label class="color-picker-chip" title="Pilih warna bebas">' +
+                '<input id="pp-color-picker" type="color" value="' + C.escapeHtml(displayColor) + '" />' +
+                '<span id="pp-color-hex">' + C.escapeHtml(displayColor.toUpperCase()) + '</span>' +
+              '</label>' +
+            '</div>' +
+            '<div id="pp-color-swatches" class="swatch-row" style="margin-top:6px;">' +
+              C.AVATAR_COLORS.map(function (col) {
+                return '<button type="button" class="swatch' + (col.toLowerCase() === displayColor.toLowerCase() ? ' active' : '') + '" data-col="' + col + '" style="background:' + col + '" title="' + col + '"></button>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+
+          '<div class="profile-form-grid">' +
+            '<div class="field"><label for="pp-name">Nama Tampilan</label><input id="pp-name" type="text" required maxlength="36" value="' + C.escapeHtml(user.displayName) + '" /></div>' +
+            '<div class="field"><label for="pp-nickname">Julukan</label><input id="pp-nickname" type="text" maxlength="28" placeholder="Nama panggilan / julukan" value="' + C.escapeHtml(user.nickname || '') + '" /></div>' +
+          '</div>' +
+
+          '<div class="field"><label for="pp-bio">Bio Singkat</label><textarea id="pp-bio" rows="2" maxlength="160" placeholder="Ceritakan sedikit tentang kamu...">' + C.escapeHtml(user.bio || '') + '</textarea></div>' +
+
+          '<div class="profile-form-grid">' +
+            '<div class="field"><label for="pp-status">Status Kehadiran</label><select id="pp-status">' +
+              '<option value="online"' + (user.status === 'online' || !user.status ? ' selected' : '') + '>🟢 Online</option>' +
+              '<option value="away"' + (user.status === 'away' ? ' selected' : '') + '>🟡 Sibuk / AFK</option>' +
+              '<option value="offline"' + (user.status === 'offline' ? ' selected' : '') + '>⚪ Tampil Offline</option>' +
+            '</select></div>' +
+            '<div class="field"><label for="pp-email">Email</label><input id="pp-email" type="email" maxlength="100" placeholder="nama@email.com" value="' + C.escapeHtml(user.email || '') + '" /></div>' +
+          '</div>' +
+
+          '<div class="profile-form-grid">' +
+            '<div class="field"><label for="pp-phone">Nomor HP</label><input id="pp-phone" type="tel" maxlength="24" placeholder="0812xxxxxxxx" value="' + C.escapeHtml(user.phone || '') + '" /></div>' +
+            '<div class="field"><label for="pp-address">Alamat</label><input id="pp-address" type="text" maxlength="200" placeholder="Alamat domisili" value="' + C.escapeHtml(user.address || '') + '" /></div>' +
+          '</div>' +
+
+          '<div class="field"><label for="pp-new-pw">Ganti Kata Sandi (opsional)</label><input id="pp-new-pw" type="password" placeholder="Kosongkan jika tidak diubah" minlength="4" /></div>' +
+
+          '<div class="modal-foot">' +
+            '<button type="button" id="btn-pp-cancel" class="btn btn-ghost">Batal</button>' +
+            '<button type="submit" class="btn btn-primary">Simpan Perubahan</button>' +
+          '</div>' +
+        '</form>';
+    } else {
+      bodyHtml =
+        '<div class="profile-stats-grid">' +
+          '<div class="profile-stat-card"><span class="profile-stat-label">Total Pesan</span><span class="profile-stat-value">' + msgCount + '</span></div>' +
+          '<div class="profile-stat-card"><span class="profile-stat-label">Bergabung</span><span class="profile-stat-value" style="font-size:15px;">' + C.escapeHtml(joinedDate) + '</span></div>' +
+          '<div class="profile-stat-card"><span class="profile-stat-label">Terakhir Aktif</span><span class="profile-stat-value" style="font-size:13.5px;">' + C.escapeHtml(lastActive) + '</span></div>' +
+        '</div>' +
+        '<div class="profile-info-grid">' +
+          '<div class="profile-card">' +
+            '<h3>Informasi Kontak</h3>' +
+            '<div class="profile-detail-list">' +
+              '<div class="profile-detail-item"><span class="profile-detail-key">Email</span><span class="profile-detail-val">' + (user.email ? C.escapeHtml(user.email) : '<span class="mono-dim">Belum diisi</span>') + '</span></div>' +
+              '<div class="profile-detail-item"><span class="profile-detail-key">Nomor HP</span><span class="profile-detail-val">' + (user.phone ? C.escapeHtml(user.phone) : '<span class="mono-dim">Belum diisi</span>') + '</span></div>' +
+              '<div class="profile-detail-item"><span class="profile-detail-key">Alamat</span><span class="profile-detail-val">' + (user.address ? C.escapeHtml(user.address) : '<span class="mono-dim">Belum diisi</span>') + '</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="profile-card">' +
+            '<h3>Identitas Akun</h3>' +
+            '<div class="profile-detail-list">' +
+              '<div class="profile-detail-item"><span class="profile-detail-key">Username</span><span class="profile-detail-val mono-dim" style="font-size:13px;color:var(--text-primary);">@' + C.escapeHtml(user.username) + '</span></div>' +
+              '<div class="profile-detail-item"><span class="profile-detail-key">Julukan</span><span class="profile-detail-val">' + (user.nickname ? C.escapeHtml(user.nickname) : '<span class="mono-dim">Belum diisi</span>') + '</span></div>' +
+              '<div class="profile-detail-item"><span class="profile-detail-key">Warna Akun</span><span class="profile-detail-val" style="display:inline-flex;align-items:center;gap:8px;"><span class="profile-color-dot" style="width:14px;height:14px;background:' + C.escapeHtml(displayColor) + ';"></span><code style="font-family:var(--font-mono);font-size:12.5px;">' + C.escapeHtml(displayColor.toUpperCase()) + '</code></span></div>' +
+            '</div>' +
+            (canEdit ? '' : '<div class="profile-readonly-note">🔒 Hanya pemilik akun yang dapat mengubah profil ini.</div>') +
+          '</div>' +
+        '</div>';
+    }
+
+    page.innerHTML = headerHtml + '<div class="profile-scroll"><div class="profile-container">' + heroHtml + bodyHtml + '</div></div>';
+
+    // Bind navigation buttons
+    var mobileBtn = document.getElementById('btn-prof-mobile-menu');
+    if (mobileBtn) mobileBtn.addEventListener('click', openMobileSidebar);
+    document.getElementById('btn-prof-back').addEventListener('click', closeProfilePage);
+    document.getElementById('btn-prof-copy-link').addEventListener('click', function () {
+      var url = window.location.origin + window.location.pathname + window.location.search + '#profile/' + encodeURIComponent(user.username);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(function () {
+          C.toast('Tautan profil disalin!', 'success');
+        }).catch(function () {
+          C.toast('Link: #profile/' + user.username, 'info');
+        });
+      } else {
+        C.toast('Link: #profile/' + user.username, 'info');
+      }
+    });
+
+    var dmBtn = document.getElementById('btn-prof-send-dm');
+    if (dmBtn) dmBtn.addEventListener('click', function () {
+      selectRoom(C.getDmRoomId(me.id, user.id));
+    });
+
+    ['btn-prof-start-edit', 'btn-prof-start-edit-top'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.addEventListener('click', function () {
+        profileEditMode = true;
+        profileDraftColor = user.color;
+        profileDraftAvatar = undefined;
+        renderProfilePage();
+      });
+    });
+    ['btn-prof-cancel-top', 'btn-pp-cancel'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.addEventListener('click', function () {
+        profileEditMode = false;
+        profileDraftColor = null;
+        profileDraftAvatar = undefined;
+        renderProfilePage();
       });
     });
 
-    modal.classList.remove('hidden');
-  }
+    if (profileEditMode) {
+      var banner = document.getElementById('pp-banner');
+      var bannerDot = document.getElementById('pp-banner-dot');
+      var bannerHex = document.getElementById('pp-banner-hex');
+      var avPrev = document.getElementById('pp-avatar-preview');
+      var namePrev = document.getElementById('pp-name-preview');
+      var picker = document.getElementById('pp-color-picker');
+      var hexLbl = document.getElementById('pp-color-hex');
+      var sw = document.getElementById('pp-color-swatches');
+      var nameInput = document.getElementById('pp-name');
+      var avFile = document.getElementById('pp-avatar-file');
+      var rmAvBtn = document.getElementById('btn-pp-remove-avatar');
 
-  function closeProfileModal() {
-    document.getElementById('profile-modal').classList.add('hidden');
+      function applyDraftColor(col) {
+        profileDraftColor = col;
+        var up = String(col).toUpperCase();
+        banner.style.background = 'linear-gradient(135deg,' + col + ' 0%,#0f172a 100%)';
+        bannerDot.style.background = col;
+        bannerHex.textContent = up;
+        avPrev.style.background = col;
+        namePrev.style.color = C.lightenHex(col, 0.36);
+        picker.value = col;
+        hexLbl.textContent = up;
+        sw.querySelectorAll('.swatch').forEach(function (x) {
+          x.classList.toggle('active', x.getAttribute('data-col').toLowerCase() === col.toLowerCase());
+        });
+      }
+
+      sw.querySelectorAll('.swatch').forEach(function (b) {
+        b.addEventListener('click', function () { applyDraftColor(b.getAttribute('data-col')); });
+      });
+      picker.addEventListener('input', function () { applyDraftColor(picker.value); });
+      document.getElementById('btn-pp-random-color').addEventListener('click', function () {
+        var others = C.getState().users.filter(function (x) { return x.id !== user.id; }).map(function (x) { return x.color; });
+        others.push(profileDraftColor || user.color);
+        applyDraftColor(C.randomAccountColor(others));
+      });
+      nameInput.addEventListener('input', function () {
+        var nm = nameInput.value.trim() || user.displayName;
+        namePrev.textContent = nm;
+        if (!(profileDraftAvatar !== undefined ? profileDraftAvatar : user.avatar)) {
+          avPrev.textContent = nm.charAt(0);
+        }
+      });
+
+      document.getElementById('btn-pp-upload-avatar').addEventListener('click', function () { avFile.click(); });
+      avFile.addEventListener('change', function (ev) {
+        var file = ev.target.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function (e) {
+          var img = new Image();
+          img.onload = function () {
+            var size = 256;
+            var canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            var ctx = canvas.getContext('2d');
+            var minSide = Math.min(img.width, img.height);
+            var sx = (img.width - minSide) / 2;
+            var sy = (img.height - minSide) / 2;
+            ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+            var dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+            profileDraftAvatar = dataUrl;
+            avPrev.innerHTML = '<img class="avatar-img" src="' + C.escapeHtml(dataUrl) + '" alt="Preview" />';
+            rmAvBtn.classList.remove('hidden');
+          };
+          img.src = e.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+      rmAvBtn.addEventListener('click', function () {
+        profileDraftAvatar = '';
+        avFile.value = '';
+        avPrev.textContent = (nameInput.value.trim() || user.displayName).charAt(0);
+        rmAvBtn.classList.add('hidden');
+      });
+
+      document.getElementById('profile-page-form').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        user.displayName = nameInput.value.trim() || user.displayName;
+        user.nickname = document.getElementById('pp-nickname').value.trim();
+        user.bio = document.getElementById('pp-bio').value.trim();
+        user.status = document.getElementById('pp-status').value;
+        user.email = document.getElementById('pp-email').value.trim();
+        user.phone = document.getElementById('pp-phone').value.trim();
+        user.address = document.getElementById('pp-address').value.trim();
+        user.color = profileDraftColor || user.color;
+        if (profileDraftAvatar !== undefined) user.avatar = profileDraftAvatar;
+        var newPw = document.getElementById('pp-new-pw').value;
+        if (newPw && newPw.length >= 4) user.passwordHash = global.FostraCrypto.hashPassword(newPw);
+        C.addLog('PROFILE', 'Profil @' + user.username + ' diperbarui.');
+        C.saveState();
+        profileEditMode = false;
+        profileDraftColor = null;
+        profileDraftAvatar = undefined;
+        renderAll();
+        C.toast('Profil @' + user.username + ' berhasil disimpan!', 'success');
+      });
+    }
   }
 
   /* ── Typing Indicator Sync ────────────────────────────── */
@@ -905,6 +1310,9 @@
     renderHeader();
     renderMessages();
     renderRightDrawer();
+    if (activeProfileUserId && !profileEditMode) {
+      renderProfilePage();
+    }
   }
 
   /* ── Bind Chat Events ─────────────────────────────────── */
@@ -1037,28 +1445,26 @@
     document.getElementById('btn-sidebar-close').addEventListener('click', closeMobileSidebar);
     document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
 
-    // Profile modal
-    document.getElementById('btn-open-profile').addEventListener('click', openProfileModal);
-    document.getElementById('btn-profile-close').addEventListener('click', closeProfileModal);
-    document.getElementById('btn-profile-cancel').addEventListener('click', closeProfileModal);
-    document.getElementById('profile-form').addEventListener('submit', function (ev) {
-      ev.preventDefault();
+    // Open own profile page
+    document.getElementById('btn-open-profile').addEventListener('click', function () {
       var me = C.getCurrentUser();
-      if (!me) return;
-      me.displayName = document.getElementById('prof-name').value.trim() || me.displayName;
-      me.nickname = document.getElementById('prof-nickname').value.trim();
-      me.email = document.getElementById('prof-email').value.trim();
-      me.phone = document.getElementById('prof-phone').value.trim();
-      me.address = document.getElementById('prof-address').value.trim();
-      me.bio = document.getElementById('prof-bio').value.trim();
-      me.status = document.getElementById('prof-status').value;
-      me.color = document.getElementById('prof-color-swatches').dataset.selected || me.color;
-      var newPw = document.getElementById('prof-new-pw').value;
-      if (newPw && newPw.length >= 4) me.passwordHash = global.FostraCrypto.hashPassword(newPw);
-      C.saveState();
-      closeProfileModal();
-      renderAll();
-      C.toast('Profil berhasil diperbarui!', 'success');
+      if (me) {
+        openProfilePage(me.id, false);
+        closeMobileSidebar();
+      }
+    });
+
+    // Hash routing for #profile/<username>
+    window.addEventListener('hashchange', function () {
+      if (!C.getCurrentUser()) return;
+      var targetUser = decodeProfileFromHash();
+      if (targetUser) openProfilePage(targetUser.id, false, true);
+      else if (activeProfileUserId) {
+        activeProfileUserId = null;
+        profileEditMode = false;
+        syncViewMode();
+        renderAll();
+      }
     });
 
     // Logout & replay intro
@@ -1121,6 +1527,8 @@
     renderAll: renderAll,
     refreshLoginScreen: refreshLoginScreen,
     forceLogout: forceLogout,
+    openProfilePage: openProfilePage,
+    closeProfilePage: closeProfilePage,
     resetAnnouncementDismiss: function () { announcementDismissed = false; }
   };
 })(window);

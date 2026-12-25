@@ -262,6 +262,8 @@
 
     <!-- CENTER CHAT STAGE -->
     <main class="chat-main">
+      <!-- Chat View -->
+      <div id="chat-view" class="chat-view">
       <!-- Top Header -->
       <header class="chat-header">
         <div class="chat-header-left">
@@ -374,6 +376,10 @@
           <span id="composer-counter" class="mono-dim">0 / 2000</span>
         </div>
       </div>
+      </div><!-- /#chat-view -->
+
+      <!-- DEDICATED ACCOUNT PROFILE PAGE -->
+      <section id="profile-page" class="profile-page hidden" aria-label="Halaman Profil Akun"></section>
     </main>
 
     <!-- RIGHT DRAWER: MEMBERS & INFO -->
@@ -430,74 +436,7 @@
     </div>
   </div>
 
-  <!-- ═══════════════════════════════════════════════════════
-       5. PROFILE MODAL
-  ════════════════════════════════════════════════════════ -->
-  <div id="profile-modal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3>Profil & Status</h3>
-        <button id="btn-profile-close" class="icon-btn sm" type="button">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-        </button>
-      </div>
-      <form id="profile-form" class="modal-body">
-        <div class="profile-preview">
-          <div id="prof-avatar-preview" class="avatar avatar-xl">R</div>
-          <div>
-            <div id="prof-handle-preview" class="font-semibold">@raka</div>
-            <div id="prof-nick-preview" class="mono-dim"></div>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="prof-name">Nama Tampilan</label>
-          <input id="prof-name" type="text" required maxlength="36" />
-        </div>
-        <div class="field">
-          <label for="prof-nickname">Julukan</label>
-          <input id="prof-nickname" type="text" maxlength="28" placeholder="Nama panggilan / julukan" />
-        </div>
-        <div class="field">
-          <label for="prof-email">Email</label>
-          <input id="prof-email" type="email" maxlength="100" placeholder="nama@email.com" />
-        </div>
-        <div class="field">
-          <label for="prof-phone">Nomor HP</label>
-          <input id="prof-phone" type="tel" maxlength="24" placeholder="0812xxxxxxxx" />
-        </div>
-        <div class="field">
-          <label for="prof-address">Alamat</label>
-          <input id="prof-address" type="text" maxlength="200" placeholder="Alamat domisili" />
-        </div>
-        <div class="field">
-          <label for="prof-bio">Bio Singkat</label>
-          <input id="prof-bio" type="text" maxlength="100" placeholder="Ceritakan sedikit tentang kamu..." />
-        </div>
-        <div class="field">
-          <label for="prof-status">Status Kehadiran</label>
-          <select id="prof-status">
-            <option value="online">🟢 Online</option>
-            <option value="away">🟡 Sibuk / AFK</option>
-            <option value="offline">⚪ Tampil Offline</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Warna Avatar</label>
-          <div id="prof-color-swatches" class="swatch-row"></div>
-        </div>
-        <div class="field">
-          <label for="prof-new-pw">Ganti Kata Sandi (opsional)</label>
-          <input id="prof-new-pw" type="password" placeholder="Kosongkan jika tidak diubah" minlength="4" />
-        </div>
-
-        <div class="modal-foot">
-          <button type="button" id="btn-profile-cancel" class="btn btn-ghost">Batal</button>
-          <button type="submit" class="btn btn-primary">Simpan Profil</button>
-        </div>
-      </form>
-    </div>
-  </div>
+  <!-- Profile page is rendered inside <main class="chat-main"> (#profile-page) -->
 
   <!-- ═══════════════════════════════════════════════════════
        6. ADMIN COMMAND CENTER (Unlocked via hidden PIN)

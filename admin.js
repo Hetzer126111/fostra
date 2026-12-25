@@ -155,6 +155,7 @@
         '<div class="panel-toolbar">' +
           '<input id="adm-user-search" class="search-inline" type="text" placeholder="Cari nama, julukan, username, email, no. HP..." value="' + C.escapeHtml(userSearch) + '" />' +
           '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
+            '<button id="adm-btn-randomize-colors" class="btn btn-ghost btn-sm" type="button">🎲 Acak Warna Semua</button>' +
             '<button id="adm-btn-import-users" class="btn btn-ghost btn-sm" type="button">↑ Impor Excel / CSV</button>' +
             '<button id="adm-btn-add-user" class="btn btn-primary btn-sm" type="button">+ Tambah Akun Baru</button>' +
           '</div>' +
@@ -165,7 +166,7 @@
           if (u.email) contactParts.push('<div class="mono-dim" style="color:var(--text-secondary);">✉ ' + C.escapeHtml(u.email) + '</div>');
           if (u.phone) contactParts.push('<div class="mono-dim">☎ ' + C.escapeHtml(u.phone) + '</div>');
           return '<tr>' +
-            '<td><div class="cell-user"><div class="avatar avatar-sm" style="background:' + u.color + '">' + C.escapeHtml(u.displayName.charAt(0)) + '</div>' +
+            '<td><div class="cell-user"><div class="avatar avatar-sm" style="background:' + C.escapeHtml(u.color) + '">' + C.renderAvatarInner(u) + '</div>' +
               '<div><div class="font-semibold">' + C.escapeHtml(u.displayName) + (u.nickname ? ' <span class="mono-dim">(' + C.escapeHtml(u.nickname) + ')</span>' : '') + '</div><div class="mono-dim">@' + C.escapeHtml(u.username) + '</div></div></div></td>' +
             '<td>' + (contactParts.length ? contactParts.join('') : '<span class="mono-dim">-</span>') + '</td>' +
             '<td style="max-width:190px;font-size:12px;color:var(--text-secondary);">' + C.escapeHtml(u.address || '-') + '</td>' +
@@ -186,6 +187,13 @@
       renderUsers(box);
       var el = document.getElementById('adm-user-search');
       el.focus(); el.setSelectionRange(el.value.length, el.value.length);
+    });
+    document.getElementById('adm-btn-randomize-colors').addEventListener('click', function () {
+      if (!confirm('Acak ulang warna untuk semua akun?')) return;
+      C.assignRandomColors(C.getState().users, true);
+      C.getState().settings.accountColorsRandomized = true;
+      persist('ADMIN', 'Mengacak ulang warna semua akun.');
+      C.toast('Semua warna akun berhasil diacak!', 'success');
     });
     document.getElementById('adm-btn-import-users').addEventListener('click', openImportUsersModal);
     document.getElementById('adm-btn-add-user').addEventListener('click', function () { openUserForm(null); });
@@ -236,7 +244,8 @@
 
   function openUserForm(user) {
     var isEdit = !!user;
-    var color = isEdit ? user.color : C.AVATAR_COLORS[0];
+    var usedColors = C.getState().users.filter(function (x) { return !isEdit || x.id !== user.id; }).map(function (x) { return x.color; });
+    var color = isEdit ? user.color : C.randomAccountColor(usedColors);
     openSubModal(isEdit ? 'Edit Akun @' + user.username : 'Tambah Akun Terdaftar',
       '<form id="sub-user-form" style="display:flex;flex-direction:column;gap:12px;">' +
         '<div class="admin-grid-2" style="gap:10px;">' +
@@ -253,22 +262,37 @@
         '</div>' +
         '<div class="field"><label>Alamat</label><input id="su-address" maxlength="200" placeholder="Alamat domisili lengkap" value="' + C.escapeHtml(isEdit ? (user.address || '') : '') + '" /></div>' +
         '<div class="field"><label>Bio</label><input id="su-bio" maxlength="100" value="' + C.escapeHtml(isEdit ? (user.bio || '') : '') + '" /></div>' +
-        '<div class="field"><label>Warna Avatar</label><div class="swatch-row" id="su-swatches">' +
+        '<div class="field"><label>Warna Akun</label>' +
+          '<div class="profile-color-controls" style="margin-bottom:8px;">' +
+            '<button type="button" class="btn btn-ghost btn-sm" id="su-rand-color">🎲 Acak Warna</button>' +
+            '<label class="color-picker-chip"><input id="su-color-picker" type="color" value="' + C.escapeHtml(color) + '" /><span id="su-color-hex">' + C.escapeHtml(color.toUpperCase()) + '</span></label>' +
+          '</div>' +
+          '<div class="swatch-row" id="su-swatches">' +
           C.AVATAR_COLORS.map(function (c) {
-            return '<button type="button" class="swatch' + (c === color ? ' active' : '') + '" data-col="' + c + '" style="background:' + c + '"></button>';
+            return '<button type="button" class="swatch' + (c.toLowerCase() === color.toLowerCase() ? ' active' : '') + '" data-col="' + c + '" style="background:' + c + '"></button>';
           }).join('') +
         '</div></div>' +
         '<div class="modal-foot"><button type="button" class="btn btn-ghost" id="su-cancel">Batal</button><button type="submit" class="btn btn-primary">Simpan</button></div>' +
       '</form>',
       function (body) {
         var sw = body.querySelector('#su-swatches');
+        var picker = body.querySelector('#su-color-picker');
+        var hexLbl = body.querySelector('#su-color-hex');
+        function setSuColor(col) {
+          sw.dataset.selected = col;
+          picker.value = col;
+          hexLbl.textContent = String(col).toUpperCase();
+          sw.querySelectorAll('.swatch').forEach(function (x) {
+            x.classList.toggle('active', x.getAttribute('data-col').toLowerCase() === col.toLowerCase());
+          });
+        }
         sw.dataset.selected = color;
         sw.querySelectorAll('.swatch').forEach(function (b) {
-          b.addEventListener('click', function () {
-            sw.querySelectorAll('.swatch').forEach(function (x) { x.classList.remove('active'); });
-            b.classList.add('active');
-            sw.dataset.selected = b.getAttribute('data-col');
-          });
+          b.addEventListener('click', function () { setSuColor(b.getAttribute('data-col')); });
+        });
+        picker.addEventListener('input', function () { setSuColor(picker.value); });
+        body.querySelector('#su-rand-color').addEventListener('click', function () {
+          setSuColor(C.randomAccountColor(usedColors.concat([sw.dataset.selected])));
         });
         body.querySelector('#su-cancel').onclick = closeSubModal;
         body.querySelector('#sub-user-form').addEventListener('submit', function (ev) {
@@ -297,7 +321,7 @@
               passwordHash: global.FostraCrypto.hashPassword(pw),
               role: 'member', badge: '',
               email: email, phone: phone, address: address, nickname: nick,
-              bio: bio, color: col,
+              bio: bio, color: col, avatar: '',
               status: 'offline', banned: false, banReason: '',
               createdAt: Date.now(), lastSeen: Date.now()
             });
@@ -839,6 +863,7 @@
     var defaultPw = String(opts.defaultPw || '');
     var dupMode = opts.dupMode || 'skip';
     var seen = {};
+    var usedColors = C.getState().users.map(function (u) { return u.color; });
     var items = [];
 
     dataRows.forEach(function (row, idx) {
@@ -865,7 +890,8 @@
       var displayName = rawName.slice(0, 36) || (uname ? uname.charAt(0).toUpperCase() + uname.slice(1) : '');
       var color = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(rawColor)
         ? rawColor
-        : C.AVATAR_COLORS[idx % C.AVATAR_COLORS.length];
+        : C.randomAccountColor(usedColors);
+      usedColors.push(color);
 
       var existing = uname ? C.getUserByUsername(uname) : null;
       var pw = rawPw || defaultPw;
@@ -1175,6 +1201,7 @@
               nickname: it.nickname,
               bio: it.bio,
               color: it.color,
+              avatar: '',
               status: 'offline',
               banned: false,
               banReason: '',

@@ -50,6 +50,7 @@
     lines.push('  nickname VARCHAR(60),');
     lines.push('  bio TEXT,');
     lines.push('  color VARCHAR(24),');
+    lines.push('  avatar_data TEXT,');
     lines.push('  status VARCHAR(24),');
     lines.push('  banned INTEGER DEFAULT 0,');
     lines.push('  ban_reason TEXT,');
@@ -104,8 +105,8 @@
 
     (state.users || []).forEach(function (u) {
       lines.push(
-        'INSERT INTO users (id, username, display_name, password_hash, role, badge, email, phone, address, nickname, bio, color, status, banned, ban_reason, created_at, last_seen) VALUES (' +
-        [u.id, u.username, u.displayName, u.passwordHash, u.role || 'member', u.badge || '', u.email || '', u.phone || '', u.address || '', u.nickname || '', u.bio || '', u.color || '#06b6d4', u.status || 'offline', !!u.banned, u.banReason || '', u.createdAt || 0, u.lastSeen || 0].map(sqlVal).join(', ') +
+        'INSERT INTO users (id, username, display_name, password_hash, role, badge, email, phone, address, nickname, bio, color, avatar_data, status, banned, ban_reason, created_at, last_seen) VALUES (' +
+        [u.id, u.username, u.displayName, u.passwordHash, u.role || 'member', u.badge || '', u.email || '', u.phone || '', u.address || '', u.nickname || '', u.bio || '', u.color || '#06b6d4', u.avatar || '', u.status || 'offline', !!u.banned, u.banReason || '', u.createdAt || 0, u.lastSeen || 0].map(sqlVal).join(', ') +
         ');'
       );
     });
@@ -191,6 +192,15 @@
       if (tbl === 'settings' && vals.length >= 2) {
         try { parsed.settings[vals[0]] = JSON.parse(vals[1]); }
         catch (e) { parsed.settings[vals[0]] = vals[1]; }
+      } else if (tbl === 'users' && vals.length >= 18) {
+        parsed.users.push({
+          id: vals[0], username: vals[1], displayName: vals[2], passwordHash: vals[3],
+          role: vals[4] || 'member', badge: vals[5] || '',
+          email: vals[6] || '', phone: vals[7] || '', address: vals[8] || '', nickname: vals[9] || '',
+          bio: vals[10] || '', color: vals[11] || '#06b6d4', avatar: vals[12] || '',
+          status: vals[13] || 'offline', banned: !!vals[14], banReason: vals[15] || '',
+          createdAt: Number(vals[16]) || 0, lastSeen: Number(vals[17]) || 0
+        });
       } else if (tbl === 'users' && vals.length >= 17) {
         parsed.users.push({
           id: vals[0], username: vals[1], displayName: vals[2], passwordHash: vals[3],
