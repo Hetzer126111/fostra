@@ -129,19 +129,27 @@
     loginForm.addEventListener('submit', function (ev) {
       ev.preventDefault();
       var s = C.getState();
-      var uname = document.getElementById('login-username').value.trim().toLowerCase();
+      var rawIdent = document.getElementById('login-username').value.trim().toLowerCase();
+      var uname = rawIdent.replace(/^@+/, '');
       var pw = document.getElementById('login-password').value;
       var remember = document.getElementById('login-remember').checked;
 
       var user = C.getUserByUsername(uname);
+      if (!user && rawIdent.indexOf('@') !== -1) {
+        user = s.users.find(function (u) {
+          return u.email && u.email.trim().toLowerCase() === rawIdent;
+        }) || null;
+      }
       if (!user) {
-        C.addLog('LOGIN_FAIL', 'Percobaan masuk akun tidak terdaftar: @' + uname);
+        C.addLog('LOGIN_FAIL', 'Percobaan masuk akun tidak terdaftar: ' + rawIdent);
         C.saveState();
-        showLoginAlert('Akun tidak terdaftar. Hanya akun yang terdaftar yang dapat masuk.');
+        showLoginAlert('Akun tidak terdaftar. Gunakan username atau email yang terdaftar.');
         return;
       }
-      if (global.FostraCrypto.hashPassword(pw) !== user.passwordHash) {
-        C.addLog('LOGIN_FAIL', 'Kata sandi salah untuk @' + uname);
+      var pwOk = global.FostraCrypto.hashPassword(pw) === user.passwordHash ||
+        (pw.trim() !== pw && global.FostraCrypto.hashPassword(pw.trim()) === user.passwordHash);
+      if (!pwOk) {
+        C.addLog('LOGIN_FAIL', 'Kata sandi salah untuk @' + user.username);
         C.saveState();
         showLoginAlert('Username atau kata sandi salah.');
         return;

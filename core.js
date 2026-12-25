@@ -581,7 +581,7 @@
     return state.users.find(function (u) { return u.id === id; }) || null;
   }
   function getUserByUsername(name) {
-    var clean = String(name || '').trim().toLowerCase();
+    var clean = String(name || '').trim().toLowerCase().replace(/^@+/, '');
     return state.users.find(function (u) { return u.username.toLowerCase() === clean; }) || null;
   }
   function getChannelById(id) {
