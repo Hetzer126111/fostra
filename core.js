@@ -1,0 +1,911 @@
+/* ═══════════════════════════════════════════════════════════
+   FOSTRA CORE — State, Sync, Theme, Intro & Hidden PIN Gate
+═══════════════════════════════════════════════════════════ */
+(function (global) {
+  'use strict';
+
+  var STORAGE_KEY = 'fostra_social_state_v1';
+  var SESSION_KEY = 'fostra_social_session_v1';
+  var CHANNEL_NAME = 'fostra_social_sync_v1';
+
+  // Seeded SHA-256 digests (salted)
+  var DEFAULT_PIN_HASH = '13322bd0c876d3f7b4f4eac0ac99a620f545ca1ee536085bb24a9e3916fb3995';
+  var DEFAULT_DEMO_PW_HASH = '757455f78d63221c296de5deaac6d0abfcac21bd1596d2cf2118a51fde31f643';
+
+  var AVATAR_COLORS = [
+    '#06b6d4', '#6366f1', '#10b981', '#ec4899', '#f59e0b',
+    '#8b5cf6', '#ef4444', '#14b8a6', '#3b82f6', '#f97316'
+  ];
+
+  var THEME_PRESETS = [
+    { id: 'cyan', name: 'Electric Cyan', accent: '#22d3ee', accent2: '#818cf8' },
+    { id: 'violet', name: 'Cyber Violet', accent: '#a78bfa', accent2: '#ec4899' },
+    { id: 'emerald', name: 'Emerald Matrix', accent: '#34d399', accent2: '#22d3ee' },
+    { id: 'rose', name: 'Neon Rose', accent: '#fb7185', accent2: '#c084fc' },
+    { id: 'amber', name: 'Solar Amber', accent: '#fbbf24', accent2: '#f97316' },
+    { id: 'arctic', name: 'Arctic Blue', accent: '#60a5fa', accent2: '#2dd4bf' }
+  ];
+
+  function uid(prefix) {
+    return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function formatMarkdown(text) {
+    var safe = escapeHtml(text);
+    // Code inline
+    safe = safe.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+    // Bold
+    safe = safe.replace(/\*\*([^\*\n]+)\*\*/g, '<strong>$1</strong>');
+    // Italic
+    safe = safe.replace(/(^|\s)\*([^\*\n]+)\*(?=\s|$|[.,!?])/g, '$1<em>$2</em>');
+    // URLs
+    safe = safe.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    return safe;
+  }
+
+  function hexToRgb(hex) {
+    var clean = String(hex || '#22d3ee').replace('#', '');
+    if (clean.length === 3) clean = clean.split('').map(function (c) { return c + c; }).join('');
+    var num = parseInt(clean, 16);
+    if (isNaN(num)) return '34, 211, 238';
+    return ((num >> 16) & 255) + ', ' + ((num >> 8) & 255) + ', ' + (num & 255);
+  }
+
+  function formatTime(ts) {
+    var d = new Date(ts);
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function formatDateLabel(ts) {
+    var d = new Date(ts);
+    var now = new Date();
+    var today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var target = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    var diff = Math.round((today - target) / 86400000);
+    if (diff === 0) return 'Hari Ini';
+    if (diff === 1) return 'Kemarin';
+    return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function formatFullDateTime(ts) {
+    return new Date(ts).toLocaleString('id-ID', {
+      day: '2-digit', month: 'short', year: 'numeric',
+      hour: '2-digit', minute: '2-digit'
+    });
+  }
+
+  function getDefaultState() {
+    var now = Date.now();
+    var min = 60000;
+    return {
+      version: 1,
+      settings: {
+        appName: 'FOSTRA',
+        appSubtitle: 'GEN 14 · SOCIAL',
+        welcomeText: 'Masuk dengan akun terdaftar · Ruang Sosial Generasi Ke-14',
+        accent: '#22d3ee',
+        accent2: '#818cf8',
+        themeId: 'cyan',
+        introEnabled: true,
+        introDuration: 'normal', // fast | normal | cinematic
+        introAllowSkip: true,
+        introParticles: true,
+        allowRegistration: false, // Registered accounts only by default!
+        maintenanceMode: false,
+        maintenanceMessage: 'Sistem FOSTRA sedang dalam pemeliharaan. Silakan coba kembali beberapa saat lagi.',
+        globalReadOnly: false,
+        slowModeSec: 0,
+        maxMessageLength: 2000,
+        wordFilterList: '',
+        wordFilterMode: 'censor', // censor | block
+        announcementEnabled: true,
+        announcementText: 'Selamat datang di FOSTRA Gen 14 Digital Hub! Jaga etika, solidaritas, dan tetap kreatif.',
+        announcementType: 'info', // info | warning | danger | success
+        announcementDismissible: true,
+        adminPinHash: DEFAULT_PIN_HASH,
+        hiddenLogoTapEnabled: true,
+        hiddenShortcutEnabled: true
+      },
+      users: [
+        {
+          id: 'u_raka',
+          username: 'raka',
+          displayName: 'Raka Pratama',
+          passwordHash: DEFAULT_DEMO_PW_HASH,
+          role: 'member',
+          badge: '',
+          email: '',
+          phone: '',
+          address: '',
+          nickname: '',
+          bio: 'Solidaritas tanpa batas — Gen 14.',
+          color: '#06b6d4',
+          status: 'online',
+          banned: false,
+          banReason: '',
+          createdAt: now - 86400000 * 14,
+          lastSeen: now - min * 2
+        },
+        {
+          id: 'u_nina',
+          username: 'nina',
+          displayName: 'Nina Kartika',
+          passwordHash: DEFAULT_DEMO_PW_HASH,
+          role: 'member',
+          badge: '',
+          email: '',
+          phone: '',
+          address: '',
+          nickname: '',
+          bio: 'Desain, musik, & visual digital ✨',
+          color: '#ec4899',
+          status: 'online',
+          banned: false,
+          banReason: '',
+          createdAt: now - 86400000 * 14,
+          lastSeen: now - min * 1
+        },
+        {
+          id: 'u_dimas',
+          username: 'dimas',
+          displayName: 'Dimas Saputra',
+          passwordHash: DEFAULT_DEMO_PW_HASH,
+          role: 'moderator',
+          badge: '',
+          email: '',
+          phone: '',
+          address: '',
+          nickname: '',
+          bio: 'Penjaga ketertiban & tim teknis.',
+          color: '#6366f1',
+          status: 'online',
+          banned: false,
+          banReason: '',
+          createdAt: now - 86400000 * 14,
+          lastSeen: now
+        },
+        {
+          id: 'u_sari',
+          username: 'sari',
+          displayName: 'Sari Wulandari',
+          passwordHash: DEFAULT_DEMO_PW_HASH,
+          role: 'member',
+          badge: '',
+          email: '',
+          phone: '',
+          address: '',
+          nickname: '',
+          bio: 'Fotografi & arsip angkatan 📸',
+          color: '#10b981',
+          status: 'away',
+          banned: false,
+          banReason: '',
+          createdAt: now - 86400000 * 12,
+          lastSeen: now - min * 25
+        },
+        {
+          id: 'u_bima',
+          username: 'bima',
+          displayName: 'Bima Mahendra',
+          passwordHash: DEFAULT_DEMO_PW_HASH,
+          role: 'member',
+          badge: '',
+          email: '',
+          phone: '',
+          address: '',
+          nickname: '',
+          bio: 'Selalu siap ngopi & diskusi.',
+          color: '#f59e0b',
+          status: 'offline',
+          banned: false,
+          banReason: '',
+          createdAt: now - 86400000 * 10,
+          lastSeen: now - min * 180
+        }
+      ],
+      channels: [
+        { id: 'c_umum', name: 'umum', icon: '💬', description: 'Ruang obrolan utama keluarga besar FOSTRA Gen 14.', readOnly: false, locked: false },
+        { id: 'c_pengumuman', name: 'pengumuman', icon: '📣', description: 'Informasi resmi & agenda penting angkatan.', readOnly: true, locked: false },
+        { id: 'c_diskusi', name: 'diskusi-gen14', icon: '⚡', description: 'Brainstorming event, proyek, dan ide masa depan.', readOnly: false, locked: false },
+        { id: 'c_karya', name: 'media-karya', icon: '🎨', description: 'Berbagi foto, poster, desain, dan dokumentasi.', readOnly: false, locked: false },
+        { id: 'c_random', name: 'random', icon: '🎮', description: 'Santai, meme, musik, dan obrolan ringan.', readOnly: false, locked: false }
+      ],
+      messages: [
+        {
+          id: 'm_1',
+          roomId: 'c_pengumuman',
+          userId: 'u_dimas',
+          text: '**Selamat datang di FOSTRA — The Fourteenth Generation!**\nRuang sosial digital eksklusif khusus anggota terdaftar. Gunakan saluran dengan bijak dan saling menghormati.',
+          image: null,
+          replyTo: null,
+          reactions: { '🔥': ['u_raka', 'u_nina', 'u_sari'], '❤️': ['u_raka', 'u_bima'] },
+          pinned: true,
+          edited: false,
+          system: false,
+          createdAt: now - min * 95
+        },
+        {
+          id: 'm_2',
+          roomId: 'c_umum',
+          userId: 'u_raka',
+          text: 'Halo semua! Akhirnya rumah digital **FOSTRA Gen 14** sudah aktif nih 🚀',
+          image: null,
+          replyTo: null,
+          reactions: { '🔥': ['u_nina', 'u_dimas'] },
+          pinned: true,
+          edited: false,
+          system: false,
+          createdAt: now - min * 52
+        },
+        {
+          id: 'm_3',
+          roomId: 'c_umum',
+          userId: 'u_nina',
+          text: 'Keren banget tampilannya! Intro logo `FOSTRA`-nya berasa futuristik abis ✨',
+          image: null,
+          replyTo: 'm_2',
+          reactions: { '😍': ['u_raka', 'u_sari'] },
+          pinned: false,
+          edited: false,
+          system: false,
+          createdAt: now - min * 48
+        },
+        {
+          id: 'm_4',
+          roomId: 'c_umum',
+          userId: 'u_dimas',
+          text: 'Bisa kirim gambar, balas pesan, kasih reaksi emoji, dan ngobrol privat lewat **Pesan Langsung** di sidebar kiri.',
+          image: null,
+          replyTo: null,
+          reactions: { '👍': ['u_raka', 'u_nina'] },
+          pinned: false,
+          edited: false,
+          system: false,
+          createdAt: now - min * 41
+        },
+        {
+          id: 'm_5',
+          roomId: 'c_diskusi',
+          userId: 'u_sari',
+          text: 'Teman-teman, untuk acara kumpul berikutnya kita mau tema **Neon Digital** atau **Minimalis Monokrom**?',
+          image: null,
+          replyTo: null,
+          reactions: { '⚡': ['u_dimas', 'u_nina'] },
+          pinned: false,
+          edited: false,
+          system: false,
+          createdAt: now - min * 30
+        },
+        {
+          id: 'm_6',
+          roomId: 'c_random',
+          userId: 'u_bima',
+          text: 'Ada yang lagi online malam ini? Mabar santai yok!',
+          image: null,
+          replyTo: null,
+          reactions: { '🎮': ['u_dimas'] },
+          pinned: false,
+          edited: false,
+          system: false,
+          createdAt: now - min * 18
+        }
+      ],
+      logs: [
+        { id: uid('log'), ts: now - min * 95, type: 'SYSTEM', message: 'Inisialisasi sistem FOSTRA Gen 14 selesai.' },
+        { id: uid('log'), ts: now - min * 52, type: 'LOGIN', message: '@raka berhasil masuk ke ruang chat.' }
+      ]
+    };
+  }
+
+  function loadState() {
+    try {
+      var raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return getDefaultState();
+      var parsed = JSON.parse(raw);
+      var def = getDefaultState();
+      parsed.settings = Object.assign({}, def.settings, parsed.settings || {});
+      parsed.users = Array.isArray(parsed.users) ? parsed.users : def.users;
+      parsed.channels = Array.isArray(parsed.channels) ? parsed.channels : def.channels;
+      parsed.messages = Array.isArray(parsed.messages) ? parsed.messages : def.messages;
+      parsed.logs = Array.isArray(parsed.logs) ? parsed.logs : def.logs;
+      return parsed;
+    } catch (e) {
+      return getDefaultState();
+    }
+  }
+
+  var state = loadState();
+  var currentUserId = null;
+  var adminUnlocked = false;
+  var activeRoomId = state.channels[0] ? state.channels[0].id : null;
+  var syncListeners = [];
+  var bc = null;
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      bc = new BroadcastChannel(CHANNEL_NAME);
+      bc.onmessage = function (ev) {
+        if (!ev || !ev.data) return;
+        if (ev.data.type === 'STATE_UPDATE') {
+          state = loadState();
+          applyTheme();
+          notifySync('state', ev.data);
+        } else if (ev.data.type === 'TYPING') {
+          notifySync('typing', ev.data);
+        } else if (ev.data.type === 'FORCE_LOGOUT' && ev.data.userId === currentUserId) {
+          if (global.FostraChat && global.FostraChat.forceLogout) {
+            global.FostraChat.forceLogout('Sesi kamu telah diakhiri oleh administrator.');
+          }
+        }
+      };
+    }
+  } catch (e) {}
+
+  window.addEventListener('storage', function (ev) {
+    if (ev.key === STORAGE_KEY) {
+      state = loadState();
+      applyTheme();
+      notifySync('state', {});
+    }
+  });
+
+  function saveState(skipBroadcast) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      if (!skipBroadcast && bc) {
+        bc.postMessage({ type: 'STATE_UPDATE', ts: Date.now() });
+      }
+    } catch (e) {
+      // Even if localStorage hits 5 MB quota (e.g. many images), IndexedDB/SQLite still persists it
+      if (!global.FostraDB || global.FostraDB.getMode() === 'localstorage') {
+        toast('Penyimpanan lokal penuh! Pertimbangkan menghapus pesan bergambar lama.', 'error');
+      }
+    }
+    if (global.FostraDB && global.FostraDB.persist) {
+      global.FostraDB.persist(state);
+    }
+  }
+
+  function addLog(type, message) {
+    state.logs.unshift({ id: uid('log'), ts: Date.now(), type: type, message: message });
+    if (state.logs.length > 250) state.logs.length = 250;
+  }
+
+  function broadcastTyping(roomId, isTyping) {
+    if (!bc || !currentUserId) return;
+    var u = getUserById(currentUserId);
+    if (!u) return;
+    bc.postMessage({
+      type: 'TYPING',
+      roomId: roomId,
+      userId: currentUserId,
+      displayName: u.displayName,
+      isTyping: !!isTyping
+    });
+  }
+
+  function broadcastForceLogout(userId) {
+    if (bc) bc.postMessage({ type: 'FORCE_LOGOUT', userId: userId });
+  }
+
+  function onSync(fn) {
+    syncListeners.push(fn);
+  }
+  function notifySync(kind, payload) {
+    syncListeners.forEach(function (fn) { fn(kind, payload); });
+  }
+
+  function getUserById(id) {
+    return state.users.find(function (u) { return u.id === id; }) || null;
+  }
+  function getUserByUsername(name) {
+    var clean = String(name || '').trim().toLowerCase();
+    return state.users.find(function (u) { return u.username.toLowerCase() === clean; }) || null;
+  }
+  function getChannelById(id) {
+    return state.channels.find(function (c) { return c.id === id; }) || null;
+  }
+  function getDmRoomId(u1, u2) {
+    return 'dm_' + [u1, u2].sort().join('__');
+  }
+
+  function saveSession(userId, remember) {
+    currentUserId = userId;
+    try {
+      sessionStorage.setItem(SESSION_KEY, userId || '');
+      if (remember && userId) localStorage.setItem(SESSION_KEY, userId);
+      else localStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+  }
+
+  function getSavedSessionUserId() {
+    try {
+      var id = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(SESSION_KEY);
+      if (id && getUserById(id) && !getUserById(id).banned) return id;
+    } catch (e) {}
+    return null;
+  }
+
+  /* ── Theme Engine ─────────────────────────────────────── */
+  function applyTheme() {
+    var s = state.settings;
+    var root = document.documentElement;
+    root.style.setProperty('--accent', s.accent || '#22d3ee');
+    root.style.setProperty('--accent-2', s.accent2 || '#818cf8');
+    root.style.setProperty('--accent-rgb', hexToRgb(s.accent || '#22d3ee'));
+    document.title = s.appName + ' — The Fourteenth Generation';
+
+    var brandTitle = document.getElementById('sidebar-app-name');
+    var brandSub = document.getElementById('sidebar-app-sub');
+    var welcomeEl = document.getElementById('login-welcome-text');
+    if (brandTitle) brandTitle.textContent = s.appName || 'FOSTRA';
+    if (brandSub) brandSub.textContent = s.appSubtitle || 'GEN 14 · SOCIAL';
+    if (welcomeEl) welcomeEl.textContent = s.welcomeText || '';
+  }
+
+  /* ── Toast Notifications ──────────────────────────────── */
+  function toast(message, type, ms) {
+    var box = document.getElementById('toast-container');
+    if (!box) return;
+    var el = document.createElement('div');
+    el.className = 'toast ' + (type || 'info');
+    var icon = type === 'success' ? '✓' : type === 'error' ? '!' : '◆';
+    el.innerHTML = '<span style="font-weight:800;color:' +
+      (type === 'success' ? 'var(--success)' : type === 'error' ? 'var(--danger)' : 'var(--accent)') +
+      '">' + icon + '</span><span>' + escapeHtml(message) + '</span>';
+    box.appendChild(el);
+    setTimeout(function () {
+      el.style.opacity = '0';
+      el.style.transform = 'translateX(20px)';
+      el.style.transition = 'all 0.25s ease';
+      setTimeout(function () { el.remove(); }, 260);
+    }, ms || 3000);
+  }
+
+  /* ── Lightbox ─────────────────────────────────────────── */
+  function openLightbox(src) {
+    var lb = document.createElement('div');
+    lb.className = 'lightbox';
+    lb.innerHTML = '<img src="' + src + '" alt="Preview" />';
+    lb.onclick = function () { lb.remove(); };
+    document.body.appendChild(lb);
+  }
+
+  /* ── Ambient Background Grid + Floating Nodes ─────────── */
+  function startAmbientCanvas() {
+    var canvas = document.getElementById('bg-canvas');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    var nodes = [];
+    var w = 0, h = 0;
+
+    function resize() {
+      w = canvas.width = window.innerWidth;
+      h = canvas.height = window.innerHeight;
+      var count = Math.min(48, Math.floor((w * h) / 28000));
+      nodes = [];
+      for (var i = 0; i < count; i++) {
+        nodes.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          vx: (Math.random() - 0.5) * 0.35,
+          vy: (Math.random() - 0.5) * 0.35,
+          r: Math.random() * 1.8 + 0.7
+        });
+      }
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    function draw() {
+      ctx.clearRect(0, 0, w, h);
+      var rgb = hexToRgb(state.settings.accent || '#22d3ee');
+
+      // Subtle digital grid
+      ctx.strokeStyle = 'rgba(' + rgb + ', 0.04)';
+      ctx.lineWidth = 1;
+      var step = 64;
+      for (var gx = 0; gx < w; gx += step) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+      }
+      for (var gy = 0; gy < h; gy += step) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+      }
+
+      if (state.settings.introParticles !== false) {
+        for (var i = 0; i < nodes.length; i++) {
+          var n = nodes[i];
+          n.x += n.vx; n.y += n.vy;
+          if (n.x < 0 || n.x > w) n.vx *= -1;
+          if (n.y < 0 || n.y > h) n.vy *= -1;
+          ctx.fillStyle = 'rgba(' + rgb + ', 0.55)';
+          ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, Math.PI * 2); ctx.fill();
+          for (var j = i + 1; j < nodes.length; j++) {
+            var m = nodes[j];
+            var dx = n.x - m.x, dy = n.y - m.y;
+            var dist = Math.sqrt(dx * dx + dy * dy);
+            if (dist < 130) {
+              ctx.strokeStyle = 'rgba(' + rgb + ', ' + ((1 - dist / 130) * 0.16) + ')';
+              ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.lineTo(m.x, m.y); ctx.stroke();
+            }
+          }
+        }
+      }
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  }
+
+  /* ── Cinematic Intro Controller ───────────────────────── */
+  var introTimers = [];
+  var introRaf = null;
+  var introCallback = null;
+
+  function clearIntroTimers() {
+    introTimers.forEach(function (t) { clearTimeout(t); });
+    introTimers = [];
+    if (introRaf) { cancelAnimationFrame(introRaf); introRaf = null; }
+  }
+
+  function startIntroParticles() {
+    var canvas = document.getElementById('intro-canvas');
+    if (!canvas) return;
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width = window.innerWidth;
+    var h = canvas.height = window.innerHeight;
+    var particles = [];
+    var total = state.settings.introParticles === false ? 0 : 72;
+    for (var i = 0; i < total; i++) {
+      var angle = Math.random() * Math.PI * 2;
+      var speed = Math.random() * 0.7 + 0.18;
+      particles.push({
+        x: Math.random() * w,
+        y: Math.random() * h,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        size: Math.random() * 2.2 + 0.7,
+        alpha: Math.random() * 0.65 + 0.2
+      });
+    }
+    function loop() {
+      ctx.clearRect(0, 0, w, h);
+      var rgb = hexToRgb(state.settings.accent || '#22d3ee');
+      // Perspective center glow
+      var grad = ctx.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, Math.max(w, h) * 0.45);
+      grad.addColorStop(0, 'rgba(' + rgb + ', 0.14)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i];
+        p.x += p.vx; p.y += p.vy;
+        if (p.x < 0 || p.x > w) p.vx *= -1;
+        if (p.y < 0 || p.y > h) p.vy *= -1;
+        ctx.fillStyle = 'rgba(' + rgb + ', ' + p.alpha + ')';
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
+        for (var j = i + 1; j < particles.length; j++) {
+          var q = particles[j];
+          var d = Math.hypot(p.x - q.x, p.y - q.y);
+          if (d < 110) {
+            ctx.strokeStyle = 'rgba(' + rgb + ', ' + ((1 - d / 110) * 0.2) + ')';
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke();
+          }
+        }
+      }
+      introRaf = requestAnimationFrame(loop);
+    }
+    loop();
+  }
+
+  function playIntro(onDone, forcePlay) {
+    clearIntroTimers();
+    var screen = document.getElementById('intro-screen');
+    var skipBtn = document.getElementById('btn-skip-intro');
+    var fill = document.getElementById('intro-progress-fill');
+    var pctEl = document.getElementById('intro-percent');
+    var statusEl = document.getElementById('intro-status');
+    introCallback = onDone;
+
+    if (!forcePlay && state.settings.introEnabled === false) {
+      screen.classList.add('hidden');
+      if (onDone) onDone();
+      return;
+    }
+
+    var scale = state.settings.introDuration === 'fast' ? 0.68
+      : state.settings.introDuration === 'cinematic' ? 1.32 : 1.0;
+
+    // Reset classes cleanly to retrigger animations on replay
+    screen.className = 'screen intro-screen';
+    void screen.offsetWidth;
+    screen.classList.add('phase-1');
+    if (skipBtn) skipBtn.classList.toggle('hidden', state.settings.introAllowSkip === false && !forcePlay);
+
+    fill.style.width = '0%';
+    pctEl.textContent = '0%';
+    statusEl.textContent = 'INITIALIZING FOSTRA NODE...';
+    startIntroParticles();
+
+    var totalMs = Math.round(4200 * scale);
+    var start = Date.now();
+    var progressTick = setInterval(function () {
+      var p = Math.min(100, Math.round(((Date.now() - start) / totalMs) * 100));
+      fill.style.width = p + '%';
+      pctEl.textContent = p + '%';
+      if (p >= 100) clearInterval(progressTick);
+    }, 55);
+    introTimers.push(progressTick);
+
+    introTimers.push(setTimeout(function () {
+      screen.classList.add('phase-2');
+      statusEl.textContent = 'VERIFYING GENERATION XIV...';
+    }, Math.round(1050 * scale)));
+
+    introTimers.push(setTimeout(function () {
+      screen.classList.add('phase-3');
+      statusEl.textContent = 'ESTABLISHING SECURE CHANNEL...';
+    }, Math.round(2050 * scale)));
+
+    introTimers.push(setTimeout(function () {
+      screen.classList.add('phase-4');
+      statusEl.textContent = 'SYSTEM READY · WELCOME';
+    }, Math.round(3000 * scale)));
+
+    introTimers.push(setTimeout(finishIntro, totalMs + 150));
+  }
+
+  function finishIntro() {
+    clearIntroTimers();
+    var screen = document.getElementById('intro-screen');
+    screen.classList.add('intro-exit');
+    setTimeout(function () {
+      screen.classList.add('hidden');
+      screen.classList.remove('intro-exit', 'phase-1', 'phase-2', 'phase-3', 'phase-4');
+      if (introCallback) {
+        var cb = introCallback;
+        introCallback = null;
+        cb();
+      }
+    }, 580);
+  }
+
+  /* ── Hidden Admin Trigger & Discreet PIN Gate ─────────── */
+  var logoTapCount = 0;
+  var logoTapTimer = null;
+  var pinFailCount = 0;
+  var pinLockUntil = 0;
+
+  function registerHiddenLogoTap() {
+    if (state.settings.hiddenLogoTapEnabled === false) return;
+    logoTapCount++;
+    clearTimeout(logoTapTimer);
+    if (logoTapCount >= 5) {
+      logoTapCount = 0;
+      openPinModal();
+      return;
+    }
+    logoTapTimer = setTimeout(function () { logoTapCount = 0; }, 2200);
+  }
+
+  function initHiddenTriggers() {
+    var loginLogo = document.getElementById('login-logo-trigger');
+    var sideLogo = document.getElementById('sidebar-logo-trigger');
+    if (loginLogo) loginLogo.addEventListener('click', registerHiddenLogoTap);
+    if (sideLogo) sideLogo.addEventListener('click', registerHiddenLogoTap);
+
+    document.addEventListener('keydown', function (ev) {
+      if (state.settings.hiddenShortcutEnabled === false) return;
+      if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'a') {
+        ev.preventDefault();
+        openPinModal();
+      }
+    });
+
+    // PIN Modal controls
+    var modal = document.getElementById('pin-modal');
+    var closeBtn = document.getElementById('btn-pin-close');
+    var boxes = Array.prototype.slice.call(document.querySelectorAll('#pin-inputs .pin-box'));
+    var keypad = document.querySelectorAll('.pin-keypad .key-btn');
+
+    function clearPinInputs() {
+      boxes.forEach(function (b) { b.value = ''; });
+      if (boxes[0]) boxes[0].focus();
+    }
+
+    function getPinValue() {
+      return boxes.map(function (b) { return b.value; }).join('');
+    }
+
+    function showPinError(msg) {
+      var err = document.getElementById('pin-error');
+      var dlg = modal.querySelector('.pin-dialog');
+      err.textContent = msg;
+      err.classList.remove('hidden');
+      dlg.classList.remove('shake');
+      void dlg.offsetWidth;
+      dlg.classList.add('shake');
+    }
+
+    function verifyPin() {
+      var now = Date.now();
+      if (now < pinLockUntil) {
+        var wait = Math.ceil((pinLockUntil - now) / 1000);
+        showPinError('Terlalu banyak percobaan. Tunggu ' + wait + ' detik.');
+        clearPinInputs();
+        return;
+      }
+      var code = getPinValue();
+      if (code.length !== 6) return;
+
+      var enteredHash = global.FostraCrypto.hashPin(code);
+      if (enteredHash === state.settings.adminPinHash) {
+        pinFailCount = 0;
+        adminUnlocked = true;
+        addLog('ADMIN_PIN', 'Akses panel admin dibuka melalui verifikasi PIN.');
+        saveState();
+        closePinModal();
+        if (global.FostraAdmin && global.FostraAdmin.open) {
+          global.FostraAdmin.open();
+        }
+      } else {
+        pinFailCount++;
+        addLog('SECURITY', 'Percobaan kode akses admin gagal (' + pinFailCount + ').');
+        saveState();
+        if (pinFailCount >= 5) {
+          pinLockUntil = Date.now() + 15000;
+          pinFailCount = 0;
+          showPinError('Akses dikunci sementara (15 detik).');
+        } else {
+          showPinError('Kode akses tidak valid.');
+        }
+        clearPinInputs();
+      }
+    }
+
+    boxes.forEach(function (box, idx) {
+      box.addEventListener('input', function () {
+        box.value = box.value.replace(/\D/g, '').slice(0, 1);
+        document.getElementById('pin-error').classList.add('hidden');
+        if (box.value && idx < boxes.length - 1) boxes[idx + 1].focus();
+        if (getPinValue().length === 6) setTimeout(verifyPin, 90);
+      });
+      box.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Backspace' && !box.value && idx > 0) {
+          boxes[idx - 1].value = '';
+          boxes[idx - 1].focus();
+        } else if (ev.key === 'Escape') {
+          closePinModal();
+        } else if (ev.key === 'Enter') {
+          verifyPin();
+        }
+      });
+      box.addEventListener('paste', function (ev) {
+        ev.preventDefault();
+        var text = (ev.clipboardData || window.clipboardData).getData('text').replace(/\D/g, '').slice(0, 6);
+        for (var i = 0; i < boxes.length; i++) boxes[i].value = text[i] || '';
+        if (text.length === 6) setTimeout(verifyPin, 80);
+      });
+    });
+
+    keypad.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var key = btn.getAttribute('data-key');
+        document.getElementById('pin-error').classList.add('hidden');
+        if (key === 'clear') {
+          clearPinInputs();
+          return;
+        }
+        if (key === 'back') {
+          for (var i = boxes.length - 1; i >= 0; i--) {
+            if (boxes[i].value) { boxes[i].value = ''; boxes[i].focus(); break; }
+          }
+          return;
+        }
+        for (var j = 0; j < boxes.length; j++) {
+          if (!boxes[j].value) {
+            boxes[j].value = key;
+            if (j < boxes.length - 1) boxes[j + 1].focus();
+            if (getPinValue().length === 6) setTimeout(verifyPin, 90);
+            break;
+          }
+        }
+      });
+    });
+
+    closeBtn.addEventListener('click', closePinModal);
+    modal.addEventListener('click', function (ev) {
+      if (ev.target === modal) closePinModal();
+    });
+  }
+
+  function openPinModal() {
+    var modal = document.getElementById('pin-modal');
+    if (!modal) return;
+    document.getElementById('pin-error').classList.add('hidden');
+    var boxes = modal.querySelectorAll('.pin-box');
+    boxes.forEach(function (b) { b.value = ''; });
+    modal.classList.remove('hidden');
+    modal.setAttribute('aria-hidden', 'false');
+    setTimeout(function () { if (boxes[0]) boxes[0].focus(); }, 60);
+  }
+
+  function closePinModal() {
+    var modal = document.getElementById('pin-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.setAttribute('aria-hidden', 'true');
+  }
+
+  /* ── Init Skip Button ─────────────────────────────────── */
+  document.addEventListener('DOMContentLoaded', function () {
+    applyTheme();
+    startAmbientCanvas();
+    initHiddenTriggers();
+
+    if (global.FostraDB && global.FostraDB.init) {
+      global.FostraDB.init(state, function (loadedState) {
+        var def = getDefaultState();
+        if (loadedState && loadedState.users) {
+          loadedState.settings = Object.assign({}, def.settings, loadedState.settings || {});
+          loadedState.users = Array.isArray(loadedState.users) ? loadedState.users : def.users;
+          loadedState.channels = Array.isArray(loadedState.channels) ? loadedState.channels : def.channels;
+          loadedState.messages = Array.isArray(loadedState.messages) ? loadedState.messages : def.messages;
+          loadedState.logs = Array.isArray(loadedState.logs) ? loadedState.logs : def.logs;
+          state = loadedState;
+          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+          applyTheme();
+          notifySync('state', { source: 'db' });
+        }
+      });
+    }
+
+    var skipBtn = document.getElementById('btn-skip-intro');
+    if (skipBtn) skipBtn.addEventListener('click', finishIntro);
+  });
+
+  global.FostraCore = {
+    AVATAR_COLORS: AVATAR_COLORS,
+    THEME_PRESETS: THEME_PRESETS,
+    uid: uid,
+    escapeHtml: escapeHtml,
+    formatMarkdown: formatMarkdown,
+    hexToRgb: hexToRgb,
+    formatTime: formatTime,
+    formatDateLabel: formatDateLabel,
+    formatFullDateTime: formatFullDateTime,
+    getState: function () { return state; },
+    setState: function (next) { state = next; saveState(); applyTheme(); notifySync('state', {}); },
+    resetState: function () { state = getDefaultState(); saveState(); applyTheme(); notifySync('state', {}); },
+    saveState: saveState,
+    addLog: addLog,
+    onSync: onSync,
+    broadcastTyping: broadcastTyping,
+    broadcastForceLogout: broadcastForceLogout,
+    getUserById: getUserById,
+    getUserByUsername: getUserByUsername,
+    getChannelById: getChannelById,
+    getDmRoomId: getDmRoomId,
+    getCurrentUserId: function () { return currentUserId; },
+    getCurrentUser: function () { return currentUserId ? getUserById(currentUserId) : null; },
+    saveSession: saveSession,
+    getSavedSessionUserId: getSavedSessionUserId,
+    getActiveRoomId: function () { return activeRoomId; },
+    setActiveRoomId: function (id) { activeRoomId = id; },
+    isAdminUnlocked: function () { return adminUnlocked; },
+    lockAdmin: function () { adminUnlocked = false; },
+    applyTheme: applyTheme,
+    toast: toast,
+    openLightbox: openLightbox,
+    playIntro: playIntro,
+    openPinModal: openPinModal
+  };
+})(window);

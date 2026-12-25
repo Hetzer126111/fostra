@@ -1,0 +1,25 @@
+# Local database & backup files (jangan upload ke GitHub publik)
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.db
+*.sql
+fostra-backup-*.json
+
+# Spreadsheet / temporary Office files
+*.xlsx
+~$*
+
+# Environment & secrets
+.env
+.env.*
+
+# OS & editor files
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log
+.vscode/
+.idea/
+node_modules/

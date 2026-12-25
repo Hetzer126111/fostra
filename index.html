@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="description" content="FOSTRA — The Fourteenth Generation. Ruang sosial digital eksklusif generasi ke-14." />
+  <meta name="theme-color" content="#060b14" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="FOSTRA — The Fourteenth Generation" />
+  <meta property="og:description" content="Ruang sosial digital eksklusif keluarga besar FOSTRA Gen 14." />
+  <title>FOSTRA — The Fourteenth Generation</title>
+  <link rel="icon" type="image/png" href="assets/fostra-emblem.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Subtle Animated Ambient Background -->
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div class="ambient-glow ambient-glow-1" aria-hidden="true"></div>
+  <div class="ambient-glow ambient-glow-2" aria-hidden="true"></div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       1. INTRO SPLASH SCREEN (Animated Logo Reveal)
+  ════════════════════════════════════════════════════════ -->
+  <section id="intro-screen" class="screen intro-screen" aria-label="Intro Animasi">
+    <canvas id="intro-canvas" aria-hidden="true"></canvas>
+    <div class="intro-scanlines" aria-hidden="true"></div>
+    <div class="intro-vignette" aria-hidden="true"></div>
+
+    <!-- HUD Corner Brackets -->
+    <div class="hud-corner hud-tl" aria-hidden="true"></div>
+    <div class="hud-corner hud-tr" aria-hidden="true"></div>
+    <div class="hud-corner hud-bl" aria-hidden="true"></div>
+    <div class="hud-corner hud-br" aria-hidden="true"></div>
+
+    <div class="intro-stage">
+      <!-- Phase 1: Spinning Peace-Sign Emblem Pulse -->
+      <div class="intro-emblem-wrap" id="intro-emblem-wrap">
+        <div class="intro-ring intro-ring-1"></div>
+        <div class="intro-ring intro-ring-2"></div>
+        <div class="intro-ring intro-ring-3"></div>
+        <img src="assets/fostra-emblem.png" alt="Emblem" class="intro-emblem" />
+      </div>
+
+      <!-- Phase 2 & 3: Layered Real FOSTRA Logo Reveal -->
+      <div class="intro-logo-stack" id="intro-logo-stack">
+        <div class="intro-wordmark-wrap">
+          <img src="assets/fostra-wordmark.png" alt="FOSTRA" class="intro-wordmark" />
+          <div class="intro-sheen" aria-hidden="true"></div>
+        </div>
+        <div class="intro-laser-bar" id="intro-laser-bar"></div>
+        <div class="intro-tagline-wrap">
+          <img src="assets/fostra-tagline.png" alt="The Fourteenth Generation" class="intro-tagline" />
+        </div>
+      </div>
+
+      <!-- Digital Telemetry Progress -->
+      <div class="intro-telemetry" id="intro-telemetry">
+        <div class="telemetry-row">
+          <span class="telemetry-dot"></span>
+          <span id="intro-status" class="telemetry-status">INITIALIZING NODE...</span>
+          <span id="intro-percent" class="telemetry-percent">0%</span>
+        </div>
+        <div class="telemetry-track">
+          <div id="intro-progress-fill" class="telemetry-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <button id="btn-skip-intro" class="btn-skip-intro" type="button">
+      Lewati
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+    </button>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════
+       2. LOGIN SCREEN (Registered Accounts Only)
+  ════════════════════════════════════════════════════════ -->
+  <section id="login-screen" class="screen login-screen hidden" aria-label="Halaman Masuk">
+    <div class="login-shell">
+      <div class="login-card">
+        <div class="login-card-glow" aria-hidden="true"></div>
+
+        <!-- Logo doubles as discreet hidden trigger -->
+        <div class="login-brand" id="login-logo-trigger" role="presentation" title="">
+          <img src="assets/fostra-logo-light.png" alt="FOSTRA — The Fourteenth Generation" class="login-logo" draggable="false" />
+        </div>
+
+        <p id="login-welcome-text" class="login-subtitle">Masuk dengan akun terdaftar · Ruang Sosial Generasi Ke-14</p>
+
+        <!-- Maintenance Notice (shown only when maintenance mode active) -->
+        <div id="login-maintenance-banner" class="alert-banner alert-warning hidden">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+          <span id="login-maintenance-text">Sistem sedang dalam pemeliharaan.</span>
+        </div>
+
+        <!-- Error / Info Feedback -->
+        <div id="login-alert" class="alert-banner alert-danger hidden" role="alert"></div>
+
+        <!-- Login Form -->
+        <form id="login-form" class="auth-form" autocomplete="off">
+          <div class="field">
+            <label for="login-username">Username</label>
+            <div class="input-wrap">
+              <svg class="input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/></svg>
+              <input id="login-username" type="text" placeholder="contoh: raka" required spellcheck="false" autocomplete="username" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="login-password">Kata Sandi</label>
+            <div class="input-wrap">
+              <svg class="input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <input id="login-password" type="password" placeholder="Masukkan kata sandi" required autocomplete="current-password" />
+              <button type="button" class="input-eye" id="toggle-login-pw" aria-label="Tampilkan kata sandi">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="auth-row">
+            <label class="checkbox-label">
+              <input id="login-remember" type="checkbox" checked />
+              <span>Ingat sesi saya</span>
+            </label>
+            <button type="button" id="btn-replay-intro" class="link-btn">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+              Putar Intro
+            </button>
+          </div>
+
+          <button type="submit" class="btn btn-primary btn-block btn-lg">
+            <span>Masuk ke Chat</span>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </button>
+        </form>
+
+        <!-- Self-Registration Form (ONLY visible if enabled by Admin) -->
+        <form id="register-form" class="auth-form hidden" autocomplete="off">
+          <div class="field">
+            <label for="reg-name">Nama Lengkap</label>
+            <div class="input-wrap">
+              <svg class="input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              <input id="reg-name" type="text" placeholder="Nama tampilan kamu" required maxlength="36" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="reg-username">Username</label>
+            <div class="input-wrap">
+              <svg class="input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+              <input id="reg-username" type="text" placeholder="tanpa spasi, huruf kecil" required maxlength="24" spellcheck="false" />
+            </div>
+          </div>
+          <div class="field">
+            <label for="reg-password">Kata Sandi</label>
+            <div class="input-wrap">
+              <svg class="input-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <input id="reg-password" type="password" placeholder="Minimal 4 karakter" required minlength="4" />
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-block btn-lg">Daftar & Masuk</button>
+        </form>
+
+        <div id="auth-switch-wrap" class="auth-switch hidden">
+          <span id="auth-switch-text">Belum punya akun?</span>
+          <button type="button" id="btn-auth-switch" class="link-btn accent">Daftar</button>
+        </div>
+
+        <!-- Subtle footer status -->
+        <div class="login-footer">
+          <span class="status-pill">
+            <span class="dot-live"></span>
+            <span id="login-member-count">5 akun terdaftar</span>
+          </span>
+          <span class="mono-dim" id="login-app-version">NODE · GEN 14</span>
+        </div>
+      </div>
+
+      <!-- Discreet demo accounts accordion (collapsible, only for testing convenience) -->
+      <details class="demo-hint" id="demo-accounts-hint">
+        <summary>Lihat akun demo terdaftar</summary>
+        <div class="demo-hint-body" id="demo-accounts-list"></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════
+       3. MAIN SOCIAL CHAT APPLICATION
+  ════════════════════════════════════════════════════════ -->
+  <section id="chat-app" class="screen chat-app hidden" aria-label="Aplikasi Chat Sosial">
+    <div id="sidebar-backdrop" class="mobile-backdrop hidden"></div>
+
+    <!-- LEFT SIDEBAR -->
+    <aside id="left-sidebar" class="sidebar">
+      <div class="sidebar-brand" id="sidebar-logo-trigger" role="presentation">
+        <div class="brand-mini-emblem">
+          <img src="assets/fostra-emblem.png" alt="F" draggable="false" />
+        </div>
+        <div class="brand-mini-text">
+          <span id="sidebar-app-name" class="brand-title">FOSTRA</span>
+          <span id="sidebar-app-sub" class="brand-sub">GEN 14 · SOCIAL</span>
+        </div>
+        <button id="btn-sidebar-close" class="icon-btn mobile-only" type="button" aria-label="Tutup menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="sidebar-search">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="sidebar-filter" type="text" placeholder="Cari saluran atau anggota..." />
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="nav-section">
+          <div class="nav-section-head">
+            <span>SALURAN</span>
+            <span id="channel-count-badge" class="count-chip">0</span>
+          </div>
+          <div id="channel-list" class="nav-list"></div>
+        </div>
+
+        <div class="nav-section">
+          <div class="nav-section-head">
+            <span>PESAN LANGSUNG</span>
+            <span id="dm-online-badge" class="count-chip online">0</span>
+          </div>
+          <div id="dm-list" class="nav-list"></div>
+        </div>
+      </div>
+
+      <!-- Current User Dock -->
+      <div class="user-dock">
+        <button id="btn-open-profile" class="user-dock-profile" type="button" title="Profil saya">
+          <div class="avatar-wrap">
+            <div id="me-avatar" class="avatar avatar-md">R</div>
+            <span id="me-status-dot" class="presence-dot online"></span>
+          </div>
+          <div class="user-dock-meta">
+            <div id="me-display-name" class="user-dock-name">Raka Pratama</div>
+            <div id="me-handle" class="user-dock-sub">@raka · Online</div>
+          </div>
+        </button>
+        <div class="user-dock-actions">
+          <button id="btn-chat-replay-intro" class="icon-btn" type="button" title="Putar ulang intro">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+          <button id="btn-logout" class="icon-btn danger" type="button" title="Keluar">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER CHAT STAGE -->
+    <main class="chat-main">
+      <!-- Top Header -->
+      <header class="chat-header">
+        <div class="chat-header-left">
+          <button id="btn-sidebar-open" class="icon-btn mobile-only" type="button" aria-label="Buka menu">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div id="active-room-icon" class="room-header-icon">#</div>
+          <div class="room-header-meta">
+            <div class="room-title-row">
+              <h2 id="active-room-name">umum</h2>
+              <span id="active-room-lock-badge" class="mini-badge hidden">Read-Only</span>
+            </div>
+            <p id="active-room-desc">Ruang obrolan utama keluarga besar FOSTRA Gen 14.</p>
+          </div>
+        </div>
+
+        <div class="chat-header-actions">
+          <button id="btn-toggle-search" class="icon-btn" type="button" title="Cari pesan">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </button>
+          <button id="btn-toggle-pins" class="icon-btn" type="button" title="Pesan disematkan">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+            <span id="pin-count-dot" class="icon-badge hidden">0</span>
+          </button>
+          <button id="btn-toggle-members" class="icon-btn active" type="button" title="Info & Anggota">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Global Announcement Banner (controlled by Admin) -->
+      <div id="global-announcement" class="announcement-bar hidden">
+        <div class="announcement-content">
+          <span class="announcement-icon">📢</span>
+          <span id="global-announcement-text"></span>
+        </div>
+        <button id="btn-dismiss-announcement" class="icon-btn sm" type="button" aria-label="Tutup pengumuman">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Search Messages Bar -->
+      <div id="msg-search-bar" class="msg-search-bar hidden">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="msg-search-input" type="text" placeholder="Cari kata kunci dalam percakapan ini..." />
+        <span id="msg-search-count" class="mono-dim"></span>
+        <button id="btn-close-search" class="icon-btn sm" type="button">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Pinned Message Preview Strip -->
+      <div id="pinned-strip" class="pinned-strip hidden">
+        <span class="pinned-strip-label">📌 Disematkan</span>
+        <button id="pinned-strip-jump" class="pinned-strip-text" type="button"></button>
+        <button id="btn-show-all-pins" class="link-btn accent" type="button">Lihat semua</button>
+      </div>
+
+      <!-- Messages Stream -->
+      <div id="messages-container" class="messages-container" role="log" aria-live="polite"></div>
+
+      <!-- Typing Indicator -->
+      <div id="typing-indicator" class="typing-indicator hidden">
+        <span class="typing-dots"><i></i><i></i><i></i></span>
+        <span id="typing-text">Seseorang sedang mengetik...</span>
+      </div>
+
+      <!-- Composer Area -->
+      <div class="composer-shell">
+        <!-- Reply / Edit Context Strip -->
+        <div id="composer-context" class="composer-context hidden">
+          <div class="composer-context-body">
+            <span id="composer-context-label" class="context-tag">Membalas</span>
+            <span id="composer-context-text" class="context-preview"></span>
+          </div>
+          <button id="btn-cancel-context" class="icon-btn sm" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+
+        <!-- Attached Image Preview -->
+        <div id="composer-attachment" class="composer-attachment hidden">
+          <img id="composer-attachment-img" src="" alt="Lampiran" />
+          <div class="attachment-meta">
+            <span id="composer-attachment-name">gambar.png</span>
+            <button id="btn-remove-attachment" class="link-btn danger" type="button">Hapus</button>
+          </div>
+        </div>
+
+        <!-- Emoji Picker Popover -->
+        <div id="emoji-picker" class="emoji-picker hidden" role="dialog" aria-label="Pilih Emoji"></div>
+
+        <!-- Composer Box -->
+        <div class="composer-box" id="composer-box">
+          <button id="btn-attach-image" class="icon-btn" type="button" title="Kirim gambar">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+          </button>
+          <input id="image-file-input" type="file" accept="image/*" hidden />
+          <textarea id="composer-input" rows="1" placeholder="Tulis pesan..." maxlength="2000"></textarea>
+          <button id="btn-emoji-toggle" class="icon-btn" type="button" title="Emoji">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
+          </button>
+          <button id="btn-send" class="btn-send" type="button" title="Kirim (Enter)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
+          </button>
+        </div>
+
+        <div class="composer-foot">
+          <span id="composer-hint">Enter untuk kirim · Shift+Enter baris baru · **tebal** *miring* `kode`</span>
+          <span id="composer-counter" class="mono-dim">0 / 2000</span>
+        </div>
+      </div>
+    </main>
+
+    <!-- RIGHT DRAWER: MEMBERS & INFO -->
+    <aside id="right-drawer" class="right-drawer">
+      <div class="drawer-head">
+        <span id="right-drawer-title">Anggota & Info</span>
+        <button id="btn-close-right" class="icon-btn sm" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="right-drawer-body" class="drawer-scroll"></div>
+    </aside>
+  </section>
+
+  <!-- ═══════════════════════════════════════════════════════
+       4. HIDDEN ACCESS PIN MODAL (No visible button anywhere!)
+  ════════════════════════════════════════════════════════ -->
+  <div id="pin-modal" class="modal-backdrop hidden" aria-hidden="true">
+    <div class="pin-dialog" role="dialog" aria-modal="true" aria-labelledby="pin-title">
+      <button id="btn-pin-close" class="icon-btn sm pin-close" type="button" aria-label="Tutup">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+      <div class="pin-lock-icon">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      </div>
+      <h3 id="pin-title">Verifikasi Akses</h3>
+      <p class="pin-sub">Masukkan 6 digit kode akses</p>
+
+      <div id="pin-inputs" class="pin-inputs">
+        <input type="password" inputmode="numeric" maxlength="1" class="pin-box" data-idx="0" aria-label="Digit 1" />
+        <input type="password" inputmode="numeric" maxlength="1" class="pin-box" data-idx="1" aria-label="Digit 2" />
+        <input type="password" inputmode="numeric" maxlength="1" class="pin-box" data-idx="2" aria-label="Digit 3" />
+        <input type="password" inputmode="numeric" maxlength="1" class="pin-box" data-idx="3" aria-label="Digit 4" />
+        <input type="password" inputmode="numeric" maxlength="1" class="pin-box" data-idx="4" aria-label="Digit 5" />
+        <input type="password" inputmode="numeric" maxlength="1" class="pin-box" data-idx="5" aria-label="Digit 6" />
+      </div>
+
+      <div id="pin-error" class="pin-error hidden"></div>
+
+      <div class="pin-keypad" aria-label="Keypad angka">
+        <button type="button" class="key-btn" data-key="1">1</button>
+        <button type="button" class="key-btn" data-key="2">2</button>
+        <button type="button" class="key-btn" data-key="3">3</button>
+        <button type="button" class="key-btn" data-key="4">4</button>
+        <button type="button" class="key-btn" data-key="5">5</button>
+        <button type="button" class="key-btn" data-key="6">6</button>
+        <button type="button" class="key-btn" data-key="7">7</button>
+        <button type="button" class="key-btn" data-key="8">8</button>
+        <button type="button" class="key-btn" data-key="9">9</button>
+        <button type="button" class="key-btn key-fn" data-key="clear">C</button>
+        <button type="button" class="key-btn" data-key="0">0</button>
+        <button type="button" class="key-btn key-fn" data-key="back">⌫</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       5. PROFILE MODAL
+  ════════════════════════════════════════════════════════ -->
+  <div id="profile-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>Profil & Status</h3>
+        <button id="btn-profile-close" class="icon-btn sm" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <form id="profile-form" class="modal-body">
+        <div class="profile-preview">
+          <div id="prof-avatar-preview" class="avatar avatar-xl">R</div>
+          <div>
+            <div id="prof-handle-preview" class="font-semibold">@raka</div>
+            <div id="prof-nick-preview" class="mono-dim"></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="prof-name">Nama Tampilan</label>
+          <input id="prof-name" type="text" required maxlength="36" />
+        </div>
+        <div class="field">
+          <label for="prof-nickname">Julukan</label>
+          <input id="prof-nickname" type="text" maxlength="28" placeholder="Nama panggilan / julukan" />
+        </div>
+        <div class="field">
+          <label for="prof-email">Email</label>
+          <input id="prof-email" type="email" maxlength="100" placeholder="nama@email.com" />
+        </div>
+        <div class="field">
+          <label for="prof-phone">Nomor HP</label>
+          <input id="prof-phone" type="tel" maxlength="24" placeholder="0812xxxxxxxx" />
+        </div>
+        <div class="field">
+          <label for="prof-address">Alamat</label>
+          <input id="prof-address" type="text" maxlength="200" placeholder="Alamat domisili" />
+        </div>
+        <div class="field">
+          <label for="prof-bio">Bio Singkat</label>
+          <input id="prof-bio" type="text" maxlength="100" placeholder="Ceritakan sedikit tentang kamu..." />
+        </div>
+        <div class="field">
+          <label for="prof-status">Status Kehadiran</label>
+          <select id="prof-status">
+            <option value="online">🟢 Online</option>
+            <option value="away">🟡 Sibuk / AFK</option>
+            <option value="offline">⚪ Tampil Offline</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Warna Avatar</label>
+          <div id="prof-color-swatches" class="swatch-row"></div>
+        </div>
+        <div class="field">
+          <label for="prof-new-pw">Ganti Kata Sandi (opsional)</label>
+          <input id="prof-new-pw" type="password" placeholder="Kosongkan jika tidak diubah" minlength="4" />
+        </div>
+
+        <div class="modal-foot">
+          <button type="button" id="btn-profile-cancel" class="btn btn-ghost">Batal</button>
+          <button type="submit" class="btn btn-primary">Simpan Profil</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════════════════
+       6. ADMIN COMMAND CENTER (Unlocked via hidden PIN)
+  ════════════════════════════════════════════════════════ -->
+  <div id="admin-modal" class="admin-overlay hidden" role="dialog" aria-modal="true" aria-label="Pusat Kontrol Admin">
+    <div class="admin-shell">
+      <aside class="admin-nav">
+        <div class="admin-nav-brand">
+          <img src="assets/fostra-emblem.png" alt="Logo" />
+          <div>
+            <div class="admin-brand-title">CONTROL PANEL</div>
+            <div class="admin-brand-sub">FOSTRA · FULL ACCESS</div>
+          </div>
+        </div>
+        <nav id="admin-tabs" class="admin-tabs">
+          <button type="button" class="admin-tab active" data-tab="dashboard">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            Ringkasan
+          </button>
+          <button type="button" class="admin-tab" data-tab="users">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Pengguna
+          </button>
+          <button type="button" class="admin-tab" data-tab="channels">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg>
+            Saluran
+          </button>
+          <button type="button" class="admin-tab" data-tab="messages">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            Moderasi Pesan
+          </button>
+          <button type="button" class="admin-tab" data-tab="appearance">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+            Tampilan & Intro
+          </button>
+          <button type="button" class="admin-tab" data-tab="security">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            Keamanan & Sistem
+          </button>
+          <button type="button" class="admin-tab" data-tab="logs">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+            Log Aktivitas
+          </button>
+          <button type="button" class="admin-tab" data-tab="backup">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+            Database SQLite
+          </button>
+        </nav>
+
+        <div class="admin-nav-foot">
+          <button type="button" id="btn-admin-close" class="btn btn-ghost btn-block">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            Tutup & Kunci
+          </button>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <div class="admin-header">
+          <div>
+            <h2 id="admin-page-title">Ringkasan Sistem</h2>
+            <p id="admin-page-sub">Kendali penuh ekosistem sosial FOSTRA</p>
+          </div>
+          <div class="admin-header-right">
+            <span class="status-pill accent"><span class="dot-live"></span> Sesi Admin Aktif</span>
+            <button type="button" id="btn-admin-close-top" class="icon-btn" title="Tutup">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="admin-content" class="admin-content"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Generic Admin Sub-Modal (Create/Edit User or Channel) -->
+  <div id="admin-submodal" class="modal-backdrop hidden" style="z-index:1100;">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="submodal-title">Edit</h3>
+        <button id="btn-submodal-close" class="icon-btn sm" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div id="submodal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <!-- Scripts -->
+  <script src="sha256.js"></script>
+  <script src="db.js"></script>
+  <script src="core.js"></script>
+  <script src="chat.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,1136 @@
+/* ═══════════════════════════════════════════════════════════
+   FOSTRA CHAT — Auth, Channels, DMs, Messaging & Profile
+═══════════════════════════════════════════════════════════ */
+(function (global) {
+  'use strict';
+
+  var C = global.FostraCore;
+  var replyToId = null;
+  var editingMsgId = null;
+  var pendingImage = null;
+  var searchQuery = '';
+  var rightDrawerMode = 'members'; // 'members' | 'pins'
+  var announcementDismissed = false;
+  var lastSentAt = 0;
+  var typingTimeout = null;
+  var activeTypers = {}; // userId -> { name, roomId, expireAt }
+  var unreadCounts = {}; // roomId -> count
+  var isRegisterMode = false;
+
+  var EMOJIS = [
+    '😀','😄','😂','🤣','😊','😍','🥰','😎','🤩','🤔',
+    '😅','😢','😭','😡','🤯','🙏','👏','👍','👎','🔥',
+    '❤️','💙','💜','✨','⚡','🎉','🚀','💯','🎯','🎮',
+    '📸','🎵','☕','🌟','☮️'
+  ];
+  var QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '✨'];
+
+  function showScreen(id) {
+    ['login-screen', 'chat-app'].forEach(function (sid) {
+      var el = document.getElementById(sid);
+      if (el) el.classList.toggle('hidden', sid !== id);
+    });
+  }
+
+  /* ── Login & Optional Self-Registration ───────────────── */
+  function refreshLoginScreen() {
+    var s = C.getState();
+    var maintBanner = document.getElementById('login-maintenance-banner');
+    var maintText = document.getElementById('login-maintenance-text');
+    var switchWrap = document.getElementById('auth-switch-wrap');
+    var countEl = document.getElementById('login-member-count');
+    var demoList = document.getElementById('demo-accounts-list');
+
+    if (maintBanner) {
+      maintBanner.classList.toggle('hidden', !s.settings.maintenanceMode);
+      if (maintText) maintText.textContent = s.settings.maintenanceMessage || 'Sistem sedang dalam pemeliharaan.';
+    }
+    if (countEl) {
+      var activeUsers = s.users.filter(function (u) { return !u.banned; }).length;
+      countEl.textContent = activeUsers + ' akun terdaftar';
+    }
+    if (switchWrap) {
+      switchWrap.classList.toggle('hidden', !s.settings.allowRegistration);
+      if (!s.settings.allowRegistration && isRegisterMode) {
+        isRegisterMode = false;
+        updateAuthModeUI();
+      }
+    }
+
+    if (demoList) {
+      var demoRows = s.users.slice(0, 5).map(function (u) {
+        return '<button type="button" class="demo-acc-row" data-u="' + C.escapeHtml(u.username) + '">' +
+          '<span><strong>' + C.escapeHtml(u.displayName) + '</strong> <span class="mini-badge ' + u.role + '">' + C.escapeHtml(u.badge || u.role) + '</span></span>' +
+          '<code>' + C.escapeHtml(u.username) + ' / fostra14</code></button>';
+      }).join('');
+      demoList.innerHTML = demoRows || '<span class="mono-dim">Tidak ada akun terdaftar.</span>';
+      demoList.querySelectorAll('.demo-acc-row').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          document.getElementById('login-username').value = btn.getAttribute('data-u');
+          document.getElementById('login-password').value = 'fostra14';
+          if (isRegisterMode) { isRegisterMode = false; updateAuthModeUI(); }
+          C.toast('Kredensial demo diisi — klik Masuk ke Chat', 'info', 2000);
+        });
+      });
+    }
+  }
+
+  function updateAuthModeUI() {
+    document.getElementById('login-form').classList.toggle('hidden', isRegisterMode);
+    document.getElementById('register-form').classList.toggle('hidden', !isRegisterMode);
+    document.getElementById('auth-switch-text').textContent = isRegisterMode ? 'Sudah punya akun?' : 'Belum punya akun?';
+    document.getElementById('btn-auth-switch').textContent = isRegisterMode ? 'Masuk' : 'Daftar';
+    document.getElementById('login-alert').classList.add('hidden');
+  }
+
+  function showLoginAlert(msg, kind) {
+    var el = document.getElementById('login-alert');
+    el.className = 'alert-banner alert-' + (kind || 'danger');
+    el.textContent = msg;
+    el.classList.remove('hidden');
+  }
+
+  function enterChat(user) {
+    C.applyTheme();
+    showScreen('chat-app');
+    var s = C.getState();
+    user.lastSeen = Date.now();
+    if (user.status === 'offline') user.status = 'online';
+    C.saveState();
+
+    // Ensure valid active room
+    var active = C.getActiveRoomId();
+    if (!active || (!active.startsWith('dm_') && !C.getChannelById(active))) {
+      active = s.channels[0] ? s.channels[0].id : null;
+      C.setActiveRoomId(active);
+    }
+
+    renderAll();
+    scrollToBottom(true);
+  }
+
+  function forceLogout(reason) {
+    var u = C.getCurrentUser();
+    if (u) {
+      u.status = 'offline';
+      u.lastSeen = Date.now();
+      C.addLog('LOGOUT', '@' + u.username + ' keluar dari aplikasi.');
+      C.saveState();
+    }
+    C.saveSession(null, false);
+    showScreen('login-screen');
+    refreshLoginScreen();
+    if (reason) showLoginAlert(reason, 'warning');
+  }
+
+  function bindAuthEvents() {
+    var loginForm = document.getElementById('login-form');
+    var regForm = document.getElementById('register-form');
+    var eyeBtn = document.getElementById('toggle-login-pw');
+    var switchBtn = document.getElementById('btn-auth-switch');
+    var replayBtn = document.getElementById('btn-replay-intro');
+
+    eyeBtn.addEventListener('click', function () {
+      var pw = document.getElementById('login-password');
+      pw.type = pw.type === 'password' ? 'text' : 'password';
+    });
+
+    switchBtn.addEventListener('click', function () {
+      isRegisterMode = !isRegisterMode;
+      updateAuthModeUI();
+    });
+
+    replayBtn.addEventListener('click', function () {
+      C.playIntro(function () { refreshLoginScreen(); }, true);
+    });
+
+    loginForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var s = C.getState();
+      var uname = document.getElementById('login-username').value.trim().toLowerCase();
+      var pw = document.getElementById('login-password').value;
+      var remember = document.getElementById('login-remember').checked;
+
+      var user = C.getUserByUsername(uname);
+      if (!user) {
+        C.addLog('LOGIN_FAIL', 'Percobaan masuk akun tidak terdaftar: @' + uname);
+        C.saveState();
+        showLoginAlert('Akun tidak terdaftar. Hanya akun yang terdaftar yang dapat masuk.');
+        return;
+      }
+      if (global.FostraCrypto.hashPassword(pw) !== user.passwordHash) {
+        C.addLog('LOGIN_FAIL', 'Kata sandi salah untuk @' + uname);
+        C.saveState();
+        showLoginAlert('Username atau kata sandi salah.');
+        return;
+      }
+      if (user.banned) {
+        showLoginAlert('Akun kamu sedang diblokir.' + (user.banReason ? ' Alasan: ' + user.banReason : ''));
+        return;
+      }
+      if (s.settings.maintenanceMode && user.role !== 'admin') {
+        showLoginAlert(s.settings.maintenanceMessage || 'Sistem sedang dalam pemeliharaan.', 'warning');
+        return;
+      }
+
+      document.getElementById('login-alert').classList.add('hidden');
+      document.getElementById('login-password').value = '';
+      C.saveSession(user.id, remember);
+      C.addLog('LOGIN', '@' + user.username + ' berhasil masuk.');
+      C.saveState();
+      enterChat(user);
+      C.toast('Selamat datang kembali, ' + user.displayName + '!', 'success');
+    });
+
+    regForm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var s = C.getState();
+      if (!s.settings.allowRegistration) {
+        showLoginAlert('Pendaftaran mandiri sedang ditutup.');
+        return;
+      }
+      var name = document.getElementById('reg-name').value.trim();
+      var uname = document.getElementById('reg-username').value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+      var pw = document.getElementById('reg-password').value;
+
+      if (!name || uname.length < 3) {
+        showLoginAlert('Nama wajib diisi dan username minimal 3 karakter (huruf/angka).');
+        return;
+      }
+      if (C.getUserByUsername(uname)) {
+        showLoginAlert('Username @' + uname + ' sudah digunakan.');
+        return;
+      }
+      var color = C.AVATAR_COLORS[Math.floor(Math.random() * C.AVATAR_COLORS.length)];
+      var newUser = {
+        id: C.uid('u'),
+        username: uname,
+        displayName: name,
+        passwordHash: global.FostraCrypto.hashPassword(pw),
+        role: 'member',
+        badge: '',
+        email: '',
+        phone: '',
+        address: '',
+        nickname: '',
+        bio: 'Anggota baru FOSTRA.',
+        color: color,
+        status: 'online',
+        banned: false,
+        banReason: '',
+        createdAt: Date.now(),
+        lastSeen: Date.now()
+      };
+      s.users.push(newUser);
+      C.addLog('REGISTER', 'Akun baru terdaftar mandiri: @' + uname);
+      C.saveState();
+      C.saveSession(newUser.id, true);
+      isRegisterMode = false;
+      updateAuthModeUI();
+      enterChat(newUser);
+      C.toast('Akun berhasil dibuat! Selamat datang di ' + s.settings.appName, 'success');
+    });
+  }
+
+  /* ── Sidebar Rendering ────────────────────────────────── */
+  function renderSidebar() {
+    var s = C.getState();
+    var me = C.getCurrentUser();
+    if (!me) return;
+    var filter = (document.getElementById('sidebar-filter').value || '').trim().toLowerCase();
+    var active = C.getActiveRoomId();
+
+    // Channels
+    var chList = document.getElementById('channel-list');
+    var channels = s.channels.filter(function (c) {
+      return !filter || c.name.toLowerCase().includes(filter) || (c.description || '').toLowerCase().includes(filter);
+    });
+    document.getElementById('channel-count-badge').textContent = s.channels.length;
+    chList.innerHTML = channels.map(function (c) {
+      var isAct = active === c.id;
+      var unread = unreadCounts[c.id] || 0;
+      return '<button type="button" class="nav-item' + (isAct ? ' active' : '') + '" data-room="' + c.id + '">' +
+        '<span class="nav-item-icon">' + C.escapeHtml(c.icon || '#') + '</span>' +
+        '<span class="nav-item-label">' + C.escapeHtml(c.name) + '</span>' +
+        (c.locked ? '<span title="Terkunci" style="font-size:11px;opacity:.6">🔒</span>' : c.readOnly ? '<span title="Read-Only" style="font-size:11px;opacity:.6">📢</span>' : '') +
+        (unread > 0 && !isAct ? '<span class="unread-badge">' + unread + '</span>' : '') +
+        '</button>';
+    }).join('');
+
+    chList.querySelectorAll('.nav-item').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        selectRoom(btn.getAttribute('data-room'));
+        closeMobileSidebar();
+      });
+    });
+
+    // DMs
+    var dmList = document.getElementById('dm-list');
+    var others = s.users.filter(function (u) {
+      return u.id !== me.id && !u.banned && (!filter || u.displayName.toLowerCase().includes(filter) || u.username.toLowerCase().includes(filter));
+    });
+    var onlineCount = s.users.filter(function (u) { return !u.banned && u.status !== 'offline'; }).length;
+    document.getElementById('dm-online-badge').textContent = onlineCount;
+
+    dmList.innerHTML = others.map(function (u) {
+      var dmId = C.getDmRoomId(me.id, u.id);
+      var isAct = active === dmId;
+      var unread = unreadCounts[dmId] || 0;
+      return '<button type="button" class="nav-item' + (isAct ? ' active' : '') + '" data-dm="' + dmId + '">' +
+        '<div class="avatar-wrap">' +
+          '<div class="avatar avatar-sm" style="background:' + u.color + '">' + C.escapeHtml(u.displayName.charAt(0)) + '</div>' +
+          '<span class="presence-dot ' + (u.status || 'offline') + '"></span>' +
+        '</div>' +
+        '<div style="min-width:0;flex:1;">' +
+          '<span class="nav-item-label">' + C.escapeHtml(u.displayName) + '</span>' +
+          '<span class="nav-item-sub">@' + C.escapeHtml(u.username) + '</span>' +
+        '</div>' +
+        (unread > 0 && !isAct ? '<span class="unread-badge">' + unread + '</span>' : '') +
+        '</button>';
+    }).join('') || '<div class="mono-dim" style="padding:8px;">Tidak ada anggota cocok</div>';
+
+    dmList.querySelectorAll('.nav-item').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        selectRoom(btn.getAttribute('data-dm'));
+        closeMobileSidebar();
+      });
+    });
+
+    // Current User Dock
+    var meAv = document.getElementById('me-avatar');
+    meAv.textContent = me.displayName.charAt(0);
+    meAv.style.background = me.color;
+    document.getElementById('me-status-dot').className = 'presence-dot ' + (me.status || 'online');
+    document.getElementById('me-display-name').textContent = me.displayName;
+    var statusLabel = me.status === 'away' ? 'Sibuk' : me.status === 'offline' ? 'Offline' : 'Online';
+    document.getElementById('me-handle').textContent = '@' + me.username + ' · ' + statusLabel;
+  }
+
+  function selectRoom(roomId) {
+    C.setActiveRoomId(roomId);
+    unreadCounts[roomId] = 0;
+    replyToId = null;
+    editingMsgId = null;
+    updateContextStrip();
+    renderAll();
+    scrollToBottom(true);
+  }
+
+  function getActiveRoomMeta() {
+    var me = C.getCurrentUser();
+    var id = C.getActiveRoomId();
+    if (!id) return { type: 'none', name: 'Pilih Saluran', desc: '', icon: '#', canWrite: false, pinned: [] };
+    var s = C.getState();
+
+    if (id.startsWith('dm_')) {
+      var parts = id.replace('dm_', '').split('__');
+      var peerId = parts[0] === me.id ? parts[1] : parts[0];
+      var peer = C.getUserById(peerId);
+      return {
+        type: 'dm',
+        id: id,
+        peer: peer,
+        name: peer ? peer.displayName : 'Pengguna Dihapus',
+        desc: peer ? ('@' + peer.username + ' · ' + (peer.bio || 'Pesan Langsung Privat')) : '',
+        icon: peer ? peer.displayName.charAt(0) : '?',
+        color: peer ? peer.color : '#64748b',
+        readOnly: false,
+        locked: false,
+        canWrite: !!peer && !s.settings.globalReadOnly && !peer.banned
+      };
+    }
+
+    var ch = C.getChannelById(id);
+    if (!ch) return { type: 'none', name: 'Saluran', desc: '', icon: '#', canWrite: false };
+    var isPrivileged = me.role === 'admin' || me.role === 'moderator' || C.isAdminUnlocked();
+    var blocked = s.settings.globalReadOnly || ch.locked || (ch.readOnly && !isPrivileged);
+    return {
+      type: 'channel',
+      id: ch.id,
+      channel: ch,
+      name: ch.name,
+      desc: ch.description || '',
+      icon: ch.icon || '#',
+      readOnly: ch.readOnly || s.settings.globalReadOnly,
+      locked: ch.locked,
+      canWrite: !blocked
+    };
+  }
+
+  /* ── Chat Header & Announcement ───────────────────────── */
+  function renderHeader() {
+    var s = C.getState();
+    var meta = getActiveRoomMeta();
+    var iconEl = document.getElementById('active-room-icon');
+    iconEl.textContent = meta.icon;
+    iconEl.style.background = meta.type === 'dm' ? meta.color : '';
+    iconEl.style.color = meta.type === 'dm' ? '#fff' : '';
+
+    document.getElementById('active-room-name').textContent = meta.name;
+    document.getElementById('active-room-desc').textContent = meta.desc;
+
+    var lockBadge = document.getElementById('active-room-lock-badge');
+    if (meta.locked) {
+      lockBadge.textContent = 'Terkunci';
+      lockBadge.classList.remove('hidden');
+    } else if (meta.readOnly) {
+      lockBadge.textContent = 'Read-Only';
+      lockBadge.classList.remove('hidden');
+    } else {
+      lockBadge.classList.add('hidden');
+    }
+
+    // Global announcement
+    var annBar = document.getElementById('global-announcement');
+    var annDismiss = document.getElementById('btn-dismiss-announcement');
+    if (s.settings.announcementEnabled && s.settings.announcementText && !announcementDismissed) {
+      annBar.className = 'announcement-bar ' + (s.settings.announcementType || 'info');
+      document.getElementById('global-announcement-text').textContent = s.settings.announcementText;
+      annDismiss.classList.toggle('hidden', s.settings.announcementDismissible === false);
+    } else {
+      annBar.classList.add('hidden');
+    }
+
+    // Pinned indicator
+    var roomId = C.getActiveRoomId();
+    var pinned = s.messages.filter(function (m) { return m.roomId === roomId && m.pinned; });
+    var pinDot = document.getElementById('pin-count-dot');
+    pinDot.textContent = pinned.length;
+    pinDot.classList.toggle('hidden', pinned.length === 0);
+
+    var pinStrip = document.getElementById('pinned-strip');
+    if (pinned.length > 0) {
+      var latest = pinned[pinned.length - 1];
+      pinStrip.classList.remove('hidden');
+      var jumpBtn = document.getElementById('pinned-strip-jump');
+      jumpBtn.textContent = latest.text.replace(/\*\*|`/g, '').replace(/\*([^\*]+)\*/g, '$1').replace(/\n/g, ' ');
+      jumpBtn.onclick = function () { jumpToMessage(latest.id); };
+    } else {
+      pinStrip.classList.add('hidden');
+    }
+
+    // Composer lock state
+    var box = document.getElementById('composer-box');
+    var inp = document.getElementById('composer-input');
+    inp.maxLength = s.settings.maxMessageLength || 2000;
+    if (!meta.canWrite) {
+      box.classList.add('disabled');
+      inp.placeholder = meta.locked ? 'Saluran ini sedang dikunci oleh admin.'
+        : s.settings.globalReadOnly ? 'Mode read-only global sedang aktif.'
+        : 'Hanya admin & moderator yang dapat mengirim pesan di saluran ini.';
+    } else {
+      box.classList.remove('disabled');
+      inp.placeholder = meta.type === 'dm' ? 'Kirim pesan pribadi ke ' + meta.name + '...' : 'Tulis pesan di #' + meta.name + '...';
+    }
+    updateCounter();
+  }
+
+  /* ── Messages Stream ──────────────────────────────────── */
+  function renderMessages() {
+    var s = C.getState();
+    var me = C.getCurrentUser();
+    var roomId = C.getActiveRoomId();
+    var container = document.getElementById('messages-container');
+    if (!me || !roomId) return;
+
+    var q = searchQuery.trim().toLowerCase();
+    var list = s.messages
+      .filter(function (m) { return m.roomId === roomId; })
+      .filter(function (m) { return !q || (m.text || '').toLowerCase().includes(q); })
+      .sort(function (a, b) { return a.createdAt - b.createdAt; });
+
+    var countEl = document.getElementById('msg-search-count');
+    if (countEl) countEl.textContent = q ? (list.length + ' hasil') : '';
+
+    if (list.length === 0) {
+      var meta = getActiveRoomMeta();
+      container.innerHTML = '<div class="empty-state">' +
+        '<div class="empty-state-icon">' + C.escapeHtml(meta.icon) + '</div>' +
+        '<h3>' + (q ? 'Tidak ada pesan cocok' : 'Belum ada percakapan') + '</h3>' +
+        '<p>' + (q ? 'Coba kata kunci lain.' : 'Mulai obrolan pertama di ruang ' + C.escapeHtml(meta.name) + '!') + '</p>' +
+        '</div>';
+      return;
+    }
+
+    var isMod = me.role === 'admin' || me.role === 'moderator' || C.isAdminUnlocked();
+    var lastDate = '';
+    var lastUser = null;
+    var lastTime = 0;
+
+    var html = list.map(function (m) {
+      var dateLbl = C.formatDateLabel(m.createdAt);
+      var divider = '';
+      if (dateLbl !== lastDate) {
+        divider = '<div class="date-divider"><span>' + C.escapeHtml(dateLbl) + '</span></div>';
+        lastDate = dateLbl;
+        lastUser = null;
+      }
+
+      if (m.system) {
+        lastUser = null;
+        return divider + '<div class="system-msg" id="msg-' + m.id + '">📡 ' + C.formatMarkdown(m.text) + '</div>';
+      }
+
+      var author = C.getUserById(m.userId);
+      var authorName = author ? author.displayName : 'Pengguna';
+      var authorColor = author ? author.color : '#64748b';
+      var authorNick = author && author.nickname ? author.nickname : '';
+
+      var grouped = !m.replyTo && !m.pinned && lastUser === m.userId && (m.createdAt - lastTime) < 5 * 60000;
+      lastUser = m.userId;
+      lastTime = m.createdAt;
+
+      var replyHtml = '';
+      if (m.replyTo) {
+        var target = s.messages.find(function (x) { return x.id === m.replyTo; });
+        if (target) {
+          var tUser = C.getUserById(target.userId);
+          replyHtml = '<div class="msg-reply-preview" data-jump="' + target.id + '">' +
+            '↩ <strong>' + C.escapeHtml(tUser ? tUser.displayName : 'Pengguna') + '</strong> ' +
+            '<span>' + C.escapeHtml((target.text || '[gambar]').replace(/\*\*|`/g, '').slice(0, 75)) + '</span></div>';
+        }
+      }
+
+      var imgHtml = m.image ? '<img class="msg-image" src="' + m.image + '" alt="Lampiran" data-lightbox="' + m.id + '" />' : '';
+
+      // Reactions
+      var reactKeys = Object.keys(m.reactions || {});
+      var reactHtml = '';
+      if (reactKeys.length > 0) {
+        reactHtml = '<div class="msg-reactions">' + reactKeys.map(function (em) {
+          var arr = m.reactions[em] || [];
+          if (arr.length === 0) return '';
+          var mine = arr.indexOf(me.id) !== -1;
+          return '<button type="button" class="reaction-chip' + (mine ? ' reacted' : '') + '" data-react="' + m.id + '" data-em="' + em + '">' +
+            '<span>' + em + '</span><span>' + arr.length + '</span></button>';
+        }).join('') + '</div>';
+      }
+
+      // Hover actions
+      var canEdit = m.userId === me.id;
+      var canDel = m.userId === me.id || isMod;
+      var acts = QUICK_REACTIONS.slice(0, 3).map(function (em) {
+        return '<button type="button" class="msg-act-btn" data-react="' + m.id + '" data-em="' + em + '" title="Reaksi ' + em + '">' + em + '</button>';
+      }).join('') +
+        '<button type="button" class="msg-act-btn" data-reply="' + m.id + '" title="Balas">↩</button>' +
+        (isMod ? '<button type="button" class="msg-act-btn" data-pin="' + m.id + '" title="' + (m.pinned ? 'Lepas sematan' : 'Sematkan') + '">📌</button>' : '') +
+        (canEdit ? '<button type="button" class="msg-act-btn" data-edit="' + m.id + '" title="Edit">✏️</button>' : '') +
+        (canDel ? '<button type="button" class="msg-act-btn del" data-del="' + m.id + '" title="Hapus">🗑</button>' : '');
+
+      return divider +
+        '<div class="msg-row' + (grouped ? ' grouped' : '') + (m.pinned ? ' pinned' : '') + '" id="msg-' + m.id + '">' +
+          '<div class="msg-avatar-col">' +
+            (grouped
+              ? '<span class="msg-hover-time">' + C.formatTime(m.createdAt) + '</span>'
+              : '<div class="avatar avatar-md" style="background:' + authorColor + '">' + C.escapeHtml(authorName.charAt(0)) + '</div>') +
+          '</div>' +
+          '<div class="msg-body-col">' +
+            (grouped ? '' :
+              '<div class="msg-header">' +
+                '<span class="msg-author">' + C.escapeHtml(authorName) + '</span>' +
+                (authorNick ? '<span class="mono-dim">(' + C.escapeHtml(authorNick) + ')</span>' : '') +
+                '<span class="msg-time">' + C.formatTime(m.createdAt) + '</span>' +
+                (m.pinned ? '<span class="mini-badge member">📌 Disematkan</span>' : '') +
+              '</div>') +
+            replyHtml +
+            (m.text ? '<div class="msg-text">' + C.formatMarkdown(m.text) + (m.edited ? ' <span class="msg-edited">(diedit)</span>' : '') + '</div>' : '') +
+            imgHtml +
+            reactHtml +
+          '</div>' +
+          '<div class="msg-actions">' + acts + '</div>' +
+        '</div>';
+    }).join('');
+
+    container.innerHTML = html;
+
+    // Bind events inside messages
+    container.querySelectorAll('[data-react]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        toggleReaction(btn.getAttribute('data-react'), btn.getAttribute('data-em'));
+      });
+    });
+    container.querySelectorAll('[data-reply]').forEach(function (btn) {
+      btn.addEventListener('click', function () { startReply(btn.getAttribute('data-reply')); });
+    });
+    container.querySelectorAll('[data-edit]').forEach(function (btn) {
+      btn.addEventListener('click', function () { startEdit(btn.getAttribute('data-edit')); });
+    });
+    container.querySelectorAll('[data-pin]').forEach(function (btn) {
+      btn.addEventListener('click', function () { togglePin(btn.getAttribute('data-pin')); });
+    });
+    container.querySelectorAll('[data-del]').forEach(function (btn) {
+      btn.addEventListener('click', function () { deleteMessage(btn.getAttribute('data-del')); });
+    });
+    container.querySelectorAll('[data-jump]').forEach(function (el) {
+      el.addEventListener('click', function () { jumpToMessage(el.getAttribute('data-jump')); });
+    });
+    container.querySelectorAll('[data-lightbox]').forEach(function (img) {
+      img.addEventListener('click', function () { C.openLightbox(img.src); });
+    });
+  }
+
+  function jumpToMessage(msgId) {
+    var el = document.getElementById('msg-' + msgId);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('highlight');
+    void el.offsetWidth;
+    el.classList.add('highlight');
+  }
+
+  function scrollToBottom(instant) {
+    var container = document.getElementById('messages-container');
+    if (!container) return;
+    container.scrollTo({ top: container.scrollHeight, behavior: instant ? 'auto' : 'smooth' });
+  }
+
+  /* ── Right Drawer: Members or Pinned ──────────────────── */
+  function renderRightDrawer() {
+    var s = C.getState();
+    var me = C.getCurrentUser();
+    var meta = getActiveRoomMeta();
+    var body = document.getElementById('right-drawer-body');
+    var title = document.getElementById('right-drawer-title');
+    if (!body || !me) return;
+
+    if (rightDrawerMode === 'pins') {
+      title.textContent = 'Pesan Disematkan';
+      var pins = s.messages.filter(function (m) { return m.roomId === C.getActiveRoomId() && m.pinned; });
+      if (pins.length === 0) {
+        body.innerHTML = '<div class="drawer-card"><p>Belum ada pesan yang disematkan di ruang ini.</p></div>';
+        return;
+      }
+      body.innerHTML = pins.map(function (m) {
+        var u = C.getUserById(m.userId);
+        return '<div class="pin-card" data-jump="' + m.id + '">' +
+          '<div class="pin-card-head"><strong>' + C.escapeHtml(u ? u.displayName : 'Pengguna') + '</strong>' +
+          '<span class="mono-dim">' + C.formatTime(m.createdAt) + '</span></div>' +
+          '<div class="pin-card-body">' + C.escapeHtml(m.text || '[gambar]') + '</div></div>';
+      }).join('');
+      body.querySelectorAll('[data-jump]').forEach(function (el) {
+        el.addEventListener('click', function () { jumpToMessage(el.getAttribute('data-jump')); });
+      });
+      return;
+    }
+
+    title.textContent = 'Anggota & Info';
+    var online = s.users.filter(function (u) { return !u.banned && u.status !== 'offline'; });
+    var offline = s.users.filter(function (u) { return !u.banned && u.status === 'offline'; });
+
+    function renderGroup(users, label) {
+      if (users.length === 0) return '';
+      return '<div><div class="member-group-title">' + label + ' — ' + users.length + '</div>' +
+        users.map(function (u) {
+          return '<button type="button" class="member-item" data-dm-user="' + u.id + '" title="Klik untuk kirim DM">' +
+            '<div class="avatar-wrap">' +
+              '<div class="avatar avatar-sm" style="background:' + u.color + '">' + C.escapeHtml(u.displayName.charAt(0)) + '</div>' +
+              '<span class="presence-dot ' + (u.status || 'offline') + '"></span>' +
+            '</div>' +
+            '<div class="member-item-meta">' +
+              '<div class="member-item-name"><span>' + C.escapeHtml(u.displayName) + '</span>' +
+              (u.nickname ? '<span class="mono-dim">(' + C.escapeHtml(u.nickname) + ')</span>' : '') + '</div>' +
+              '<div class="member-item-bio">' + C.escapeHtml(u.bio || '@' + u.username) + '</div>' +
+            '</div></button>';
+        }).join('') + '</div>';
+    }
+
+    body.innerHTML =
+      '<div class="drawer-card">' +
+        '<h4>' + C.escapeHtml(meta.type === 'dm' ? 'PESAN PRIBADI' : 'TENTANG SALURAN') + '</h4>' +
+        '<p>' + C.escapeHtml(meta.desc || 'Ruang komunikasi komunitas.') + '</p>' +
+      '</div>' +
+      renderGroup(online, 'ONLINE') +
+      renderGroup(offline, 'OFFLINE');
+
+    body.querySelectorAll('[data-dm-user]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var targetId = btn.getAttribute('data-dm-user');
+        if (targetId === me.id) return;
+        selectRoom(C.getDmRoomId(me.id, targetId));
+      });
+    });
+  }
+
+  /* ── Message Actions ──────────────────────────────────── */
+  function applyWordFilter(text) {
+    var s = C.getState();
+    var rawList = (s.settings.wordFilterList || '').split(',').map(function (w) { return w.trim(); }).filter(Boolean);
+    if (rawList.length === 0) return { blocked: false, text: text };
+    var out = text;
+    for (var i = 0; i < rawList.length; i++) {
+      var word = rawList[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      var re = new RegExp('\\b' + word + '\\b', 'gi');
+      if (re.test(out)) {
+        if (s.settings.wordFilterMode === 'block') {
+          return { blocked: true, word: rawList[i] };
+        }
+        out = out.replace(re, function (m) { return '*'.repeat(m.length); });
+      }
+    }
+    return { blocked: false, text: out };
+  }
+
+  function sendMessage() {
+    var s = C.getState();
+    var me = C.getCurrentUser();
+    var meta = getActiveRoomMeta();
+    var inp = document.getElementById('composer-input');
+    var rawText = inp.value.trim();
+
+    if (!me || !meta.canWrite) return;
+    if (!rawText && !pendingImage) return;
+
+    // Slow mode check
+    var isPriv = me.role === 'admin' || me.role === 'moderator' || C.isAdminUnlocked();
+    if (!editingMsgId && s.settings.slowModeSec > 0 && !isPriv) {
+      var elapsed = (Date.now() - lastSentAt) / 1000;
+      if (elapsed < s.settings.slowModeSec) {
+        C.toast('Slow mode aktif. Tunggu ' + Math.ceil(s.settings.slowModeSec - elapsed) + ' detik.', 'error');
+        return;
+      }
+    }
+
+    var filtered = applyWordFilter(rawText);
+    if (filtered.blocked) {
+      C.toast('Pesan mengandung kata terlarang dan diblokir.', 'error');
+      return;
+    }
+
+    if (editingMsgId) {
+      var existing = s.messages.find(function (m) { return m.id === editingMsgId; });
+      if (existing) {
+        existing.text = filtered.text;
+        existing.edited = true;
+        C.saveState();
+      }
+      editingMsgId = null;
+      inp.value = '';
+      updateContextStrip();
+      renderMessages();
+      return;
+    }
+
+    var msg = {
+      id: C.uid('m'),
+      roomId: C.getActiveRoomId(),
+      userId: me.id,
+      text: filtered.text,
+      image: pendingImage ? pendingImage.dataUrl : null,
+      replyTo: replyToId,
+      reactions: {},
+      pinned: false,
+      edited: false,
+      system: false,
+      createdAt: Date.now()
+    };
+
+    s.messages.push(msg);
+    lastSentAt = Date.now();
+    C.saveState();
+    C.broadcastTyping(msg.roomId, false);
+
+    inp.value = '';
+    inp.style.height = 'auto';
+    replyToId = null;
+    clearAttachment();
+    updateContextStrip();
+    updateCounter();
+    renderMessages();
+    renderHeader();
+    scrollToBottom(false);
+  }
+
+  function toggleReaction(msgId, emoji) {
+    var s = C.getState();
+    var me = C.getCurrentUser();
+    var m = s.messages.find(function (x) { return x.id === msgId; });
+    if (!m || !me) return;
+    if (!m.reactions) m.reactions = {};
+    if (!m.reactions[emoji]) m.reactions[emoji] = [];
+    var idx = m.reactions[emoji].indexOf(me.id);
+    if (idx === -1) m.reactions[emoji].push(me.id);
+    else {
+      m.reactions[emoji].splice(idx, 1);
+      if (m.reactions[emoji].length === 0) delete m.reactions[emoji];
+    }
+    C.saveState();
+    renderMessages();
+  }
+
+  function startReply(msgId) {
+    var s = C.getState();
+    var m = s.messages.find(function (x) { return x.id === msgId; });
+    if (!m) return;
+    editingMsgId = null;
+    replyToId = msgId;
+    updateContextStrip();
+    document.getElementById('composer-input').focus();
+  }
+
+  function startEdit(msgId) {
+    var s = C.getState();
+    var m = s.messages.find(function (x) { return x.id === msgId; });
+    if (!m) return;
+    replyToId = null;
+    editingMsgId = msgId;
+    var inp = document.getElementById('composer-input');
+    inp.value = m.text;
+    inp.focus();
+    updateContextStrip();
+    updateCounter();
+  }
+
+  function togglePin(msgId) {
+    var s = C.getState();
+    var m = s.messages.find(function (x) { return x.id === msgId; });
+    if (!m) return;
+    m.pinned = !m.pinned;
+    C.addLog('MOD', (m.pinned ? 'Menyematkan' : 'Melepas sematan') + ' pesan di ' + m.roomId);
+    C.saveState();
+    renderHeader();
+    renderMessages();
+    if (rightDrawerMode === 'pins') renderRightDrawer();
+    C.toast(m.pinned ? 'Pesan disematkan' : 'Sematan dilepas', 'info');
+  }
+
+  function deleteMessage(msgId) {
+    var s = C.getState();
+    var idx = s.messages.findIndex(function (x) { return x.id === msgId; });
+    if (idx === -1) return;
+    if (!confirm('Hapus pesan ini?')) return;
+    var m = s.messages[idx];
+    s.messages.splice(idx, 1);
+    C.addLog('MSG_DEL', 'Pesan dihapus dari ' + m.roomId);
+    C.saveState();
+    renderHeader();
+    renderMessages();
+    if (rightDrawerMode === 'pins') renderRightDrawer();
+  }
+
+  function updateContextStrip() {
+    var strip = document.getElementById('composer-context');
+    var lbl = document.getElementById('composer-context-label');
+    var txt = document.getElementById('composer-context-text');
+    var s = C.getState();
+
+    if (editingMsgId) {
+      var em = s.messages.find(function (x) { return x.id === editingMsgId; });
+      lbl.textContent = '✏️ Mengedit pesan';
+      txt.textContent = em ? em.text : '';
+      strip.classList.remove('hidden');
+    } else if (replyToId) {
+      var rm = s.messages.find(function (x) { return x.id === replyToId; });
+      var ru = rm ? C.getUserById(rm.userId) : null;
+      lbl.textContent = '↩ Membalas ' + (ru ? ru.displayName : '');
+      txt.textContent = rm ? (rm.text || '[gambar]') : '';
+      strip.classList.remove('hidden');
+    } else {
+      strip.classList.add('hidden');
+    }
+  }
+
+  function clearAttachment() {
+    pendingImage = null;
+    document.getElementById('composer-attachment').classList.add('hidden');
+    document.getElementById('image-file-input').value = '';
+  }
+
+  function updateCounter() {
+    var inp = document.getElementById('composer-input');
+    var s = C.getState();
+    document.getElementById('composer-counter').textContent = inp.value.length + ' / ' + (s.settings.maxMessageLength || 2000);
+  }
+
+  /* ── Profile Modal ────────────────────────────────────── */
+  function openProfileModal() {
+    var me = C.getCurrentUser();
+    if (!me) return;
+    var modal = document.getElementById('profile-modal');
+    var av = document.getElementById('prof-avatar-preview');
+    av.textContent = me.displayName.charAt(0);
+    av.style.background = me.color;
+    document.getElementById('prof-handle-preview').textContent = '@' + me.username;
+    document.getElementById('prof-nick-preview').textContent = me.nickname ? 'Julukan: ' + me.nickname : '';
+    document.getElementById('prof-name').value = me.displayName;
+    document.getElementById('prof-nickname').value = me.nickname || '';
+    document.getElementById('prof-email').value = me.email || '';
+    document.getElementById('prof-phone').value = me.phone || '';
+    document.getElementById('prof-address').value = me.address || '';
+    document.getElementById('prof-bio').value = me.bio || '';
+    document.getElementById('prof-status').value = me.status || 'online';
+    document.getElementById('prof-new-pw').value = '';
+
+    var sw = document.getElementById('prof-color-swatches');
+    sw.innerHTML = C.AVATAR_COLORS.map(function (col) {
+      return '<button type="button" class="swatch' + (col === me.color ? ' active' : '') + '" data-col="' + col + '" style="background:' + col + '"></button>';
+    }).join('');
+    sw.dataset.selected = me.color;
+    sw.querySelectorAll('.swatch').forEach(function (b) {
+      b.addEventListener('click', function () {
+        sw.querySelectorAll('.swatch').forEach(function (x) { x.classList.remove('active'); });
+        b.classList.add('active');
+        sw.dataset.selected = b.getAttribute('data-col');
+        av.style.background = b.getAttribute('data-col');
+      });
+    });
+
+    modal.classList.remove('hidden');
+  }
+
+  function closeProfileModal() {
+    document.getElementById('profile-modal').classList.add('hidden');
+  }
+
+  /* ── Typing Indicator Sync ────────────────────────────── */
+  function renderTypingIndicator() {
+    var el = document.getElementById('typing-indicator');
+    var txt = document.getElementById('typing-text');
+    var now = Date.now();
+    var roomId = C.getActiveRoomId();
+    var names = [];
+    Object.keys(activeTypers).forEach(function (uid) {
+      var t = activeTypers[uid];
+      if (t.expireAt < now) delete activeTypers[uid];
+      else if (t.roomId === roomId) names.push(t.name);
+    });
+    if (names.length === 0) el.classList.add('hidden');
+    else {
+      txt.textContent = names.join(', ') + ' sedang mengetik...';
+      el.classList.remove('hidden');
+    }
+  }
+
+  /* ── Mobile Sidebar ───────────────────────────────────── */
+  function openMobileSidebar() {
+    document.getElementById('left-sidebar').classList.add('open');
+    document.getElementById('sidebar-backdrop').classList.remove('hidden');
+  }
+  function closeMobileSidebar() {
+    document.getElementById('left-sidebar').classList.remove('open');
+    document.getElementById('sidebar-backdrop').classList.add('hidden');
+  }
+
+  function renderAll() {
+    renderSidebar();
+    renderHeader();
+    renderMessages();
+    renderRightDrawer();
+  }
+
+  /* ── Bind Chat Events ─────────────────────────────────── */
+  function bindChatEvents() {
+    var inp = document.getElementById('composer-input');
+    inp.addEventListener('input', function () {
+      inp.style.height = 'auto';
+      inp.style.height = Math.min(inp.scrollHeight, 140) + 'px';
+      updateCounter();
+      C.broadcastTyping(C.getActiveRoomId(), inp.value.length > 0);
+      clearTimeout(typingTimeout);
+      typingTimeout = setTimeout(function () { C.broadcastTyping(C.getActiveRoomId(), false); }, 2500);
+    });
+    inp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && !ev.shiftKey) {
+        ev.preventDefault();
+        sendMessage();
+      }
+    });
+    document.getElementById('btn-send').addEventListener('click', sendMessage);
+    document.getElementById('btn-cancel-context').addEventListener('click', function () {
+      replyToId = null; editingMsgId = null; inp.value = ''; updateContextStrip(); updateCounter();
+    });
+
+    // Image attachment (compressed data URL)
+    document.getElementById('btn-attach-image').addEventListener('click', function () {
+      document.getElementById('image-file-input').click();
+    });
+    document.getElementById('image-file-input').addEventListener('change', function (ev) {
+      var file = ev.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        var img = new Image();
+        img.onload = function () {
+          var maxW = 900;
+          var scale = Math.min(1, maxW / img.width);
+          var c = document.createElement('canvas');
+          c.width = img.width * scale;
+          c.height = img.height * scale;
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          var dataUrl = c.toDataURL('image/jpeg', 0.78);
+          pendingImage = { name: file.name, dataUrl: dataUrl };
+          document.getElementById('composer-attachment-img').src = dataUrl;
+          document.getElementById('composer-attachment-name').textContent = file.name;
+          document.getElementById('composer-attachment').classList.remove('hidden');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+    document.getElementById('btn-remove-attachment').addEventListener('click', clearAttachment);
+
+    // Emoji picker
+    var ep = document.getElementById('emoji-picker');
+    ep.innerHTML = EMOJIS.map(function (em) {
+      return '<button type="button" class="emoji-btn">' + em + '</button>';
+    }).join('');
+    ep.querySelectorAll('.emoji-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        inp.value += b.textContent;
+        inp.focus();
+        updateCounter();
+        ep.classList.add('hidden');
+      });
+    });
+    document.getElementById('btn-emoji-toggle').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      ep.classList.toggle('hidden');
+    });
+    document.addEventListener('click', function () { ep.classList.add('hidden'); });
+    ep.addEventListener('click', function (ev) { ev.stopPropagation(); });
+
+    // Search
+    document.getElementById('sidebar-filter').addEventListener('input', renderSidebar);
+    document.getElementById('btn-toggle-search').addEventListener('click', function () {
+      var bar = document.getElementById('msg-search-bar');
+      bar.classList.toggle('hidden');
+      if (!bar.classList.contains('hidden')) document.getElementById('msg-search-input').focus();
+      else { searchQuery = ''; document.getElementById('msg-search-input').value = ''; renderMessages(); }
+    });
+    document.getElementById('btn-close-search').addEventListener('click', function () {
+      searchQuery = '';
+      document.getElementById('msg-search-input').value = '';
+      document.getElementById('msg-search-bar').classList.add('hidden');
+      renderMessages();
+    });
+    document.getElementById('msg-search-input').addEventListener('input', function (ev) {
+      searchQuery = ev.target.value;
+      renderMessages();
+    });
+
+    // Right drawer controls
+    var drawer = document.getElementById('right-drawer');
+    document.getElementById('btn-toggle-members').addEventListener('click', function () {
+      if (!drawer.classList.contains('closed') && rightDrawerMode === 'members') {
+        drawer.classList.add('closed');
+      } else {
+        rightDrawerMode = 'members';
+        drawer.classList.remove('closed');
+        renderRightDrawer();
+      }
+    });
+    document.getElementById('btn-toggle-pins').addEventListener('click', function () {
+      if (!drawer.classList.contains('closed') && rightDrawerMode === 'pins') {
+        drawer.classList.add('closed');
+      } else {
+        rightDrawerMode = 'pins';
+        drawer.classList.remove('closed');
+        renderRightDrawer();
+      }
+    });
+    document.getElementById('btn-show-all-pins').addEventListener('click', function () {
+      rightDrawerMode = 'pins';
+      drawer.classList.remove('closed');
+      renderRightDrawer();
+    });
+    document.getElementById('btn-close-right').addEventListener('click', function () {
+      drawer.classList.add('closed');
+    });
+
+    // Announcement dismiss
+    document.getElementById('btn-dismiss-announcement').addEventListener('click', function () {
+      announcementDismissed = true;
+      document.getElementById('global-announcement').classList.add('hidden');
+    });
+
+    // Mobile sidebar
+    document.getElementById('btn-sidebar-open').addEventListener('click', openMobileSidebar);
+    document.getElementById('btn-sidebar-close').addEventListener('click', closeMobileSidebar);
+    document.getElementById('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
+
+    // Profile modal
+    document.getElementById('btn-open-profile').addEventListener('click', openProfileModal);
+    document.getElementById('btn-profile-close').addEventListener('click', closeProfileModal);
+    document.getElementById('btn-profile-cancel').addEventListener('click', closeProfileModal);
+    document.getElementById('profile-form').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var me = C.getCurrentUser();
+      if (!me) return;
+      me.displayName = document.getElementById('prof-name').value.trim() || me.displayName;
+      me.nickname = document.getElementById('prof-nickname').value.trim();
+      me.email = document.getElementById('prof-email').value.trim();
+      me.phone = document.getElementById('prof-phone').value.trim();
+      me.address = document.getElementById('prof-address').value.trim();
+      me.bio = document.getElementById('prof-bio').value.trim();
+      me.status = document.getElementById('prof-status').value;
+      me.color = document.getElementById('prof-color-swatches').dataset.selected || me.color;
+      var newPw = document.getElementById('prof-new-pw').value;
+      if (newPw && newPw.length >= 4) me.passwordHash = global.FostraCrypto.hashPassword(newPw);
+      C.saveState();
+      closeProfileModal();
+      renderAll();
+      C.toast('Profil berhasil diperbarui!', 'success');
+    });
+
+    // Logout & replay intro
+    document.getElementById('btn-logout').addEventListener('click', function () {
+      if (confirm('Keluar dari akun sekarang?')) forceLogout();
+    });
+    document.getElementById('btn-chat-replay-intro').addEventListener('click', function () {
+      C.playIntro(function () {}, true);
+    });
+
+    // Sync listener
+    C.onSync(function (kind, payload) {
+      if (kind === 'typing' && payload.userId !== C.getCurrentUserId()) {
+        if (payload.isTyping) {
+          activeTypers[payload.userId] = {
+            name: payload.displayName,
+            roomId: payload.roomId,
+            expireAt: Date.now() + 3500
+          };
+        } else {
+          delete activeTypers[payload.userId];
+        }
+        renderTypingIndicator();
+      } else if (kind === 'state') {
+        var me = C.getCurrentUser();
+        if (me) {
+          if (me.banned) { forceLogout('Akun kamu telah diblokir oleh administrator.'); return; }
+          renderAll();
+        } else {
+          refreshLoginScreen();
+        }
+      }
+    });
+
+    setInterval(renderTypingIndicator, 1500);
+  }
+
+  /* ── Boot Sequence: Intro → Login → Chat ─────────────── */
+  document.addEventListener('DOMContentLoaded', function () {
+    bindAuthEvents();
+    bindChatEvents();
+    refreshLoginScreen();
+
+    C.playIntro(function () {
+      var savedId = C.getSavedSessionUserId();
+      if (savedId) {
+        var u = C.getUserById(savedId);
+        if (u && !u.banned && (!C.getState().settings.maintenanceMode || u.role === 'admin')) {
+          C.saveSession(u.id, true);
+          enterChat(u);
+          return;
+        }
+      }
+      showScreen('login-screen');
+      refreshLoginScreen();
+    }, false);
+  });
+
+  global.FostraChat = {
+    renderAll: renderAll,
+    refreshLoginScreen: refreshLoginScreen,
+    forceLogout: forceLogout,
+    resetAnnouncementDismiss: function () { announcementDismissed = false; }
+  };
+})(window);
