@@ -8,7 +8,7 @@
 (function (global) {
   'use strict';
 
-  var IDB_NAME = 'fostra_sqlite_db';
+  var IDB_NAME = 'fostra_sqlite_db_v2';
   var IDB_VERSION = 1;
   var STORES = ['settings', 'users', 'channels', 'messages', 'logs'];
 

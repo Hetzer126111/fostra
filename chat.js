@@ -39,7 +39,6 @@
     var maintText = document.getElementById('login-maintenance-text');
     var switchWrap = document.getElementById('auth-switch-wrap');
     var countEl = document.getElementById('login-member-count');
-    var demoList = document.getElementById('demo-accounts-list');
 
     if (maintBanner) {
       maintBanner.classList.toggle('hidden', !s.settings.maintenanceMode);
@@ -55,23 +54,6 @@
         isRegisterMode = false;
         updateAuthModeUI();
       }
-    }
-
-    if (demoList) {
-      var demoRows = s.users.slice(0, 5).map(function (u) {
-        return '<button type="button" class="demo-acc-row" data-u="' + C.escapeHtml(u.username) + '">' +
-          '<span><strong>' + C.escapeHtml(u.displayName) + '</strong> <span class="mini-badge ' + u.role + '">' + C.escapeHtml(u.badge || u.role) + '</span></span>' +
-          '<code>' + C.escapeHtml(u.username) + ' / fostra14</code></button>';
-      }).join('');
-      demoList.innerHTML = demoRows || '<span class="mono-dim">Tidak ada akun terdaftar.</span>';
-      demoList.querySelectorAll('.demo-acc-row').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          document.getElementById('login-username').value = btn.getAttribute('data-u');
-          document.getElementById('login-password').value = 'fostra14';
-          if (isRegisterMode) { isRegisterMode = false; updateAuthModeUI(); }
-          C.toast('Kredensial demo diisi — klik Masuk ke Chat', 'info', 2000);
-        });
-      });
     }
   }
 

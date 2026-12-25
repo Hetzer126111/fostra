@@ -64,7 +64,7 @@ Lalu aktifkan GitHub Pages di **Settings → Pages → Deploy from a branch (`ma
   <meta property="og:image" content="https://<username-kamu>.github.io/<nama-repo>/assets/fostra-logo-light.png" />
   <meta name="twitter:image" content="https://<username-kamu>.github.io/<nama-repo>/assets/fostra-logo-light.png" />
   ```
-- [ ] (Opsional) Hapus bagian accordion akun demo di `index.html` & `chat.js` jika website akan disebar ke publik.
+- [x] Accordion akun demo sudah dihapus dari halaman login dan data awal memakai 17 akun terdaftar.
 - [ ] (Opsional) Tambahkan file `LICENSE` jika memang ingin menetapkan lisensi penggunaan kode.
 
 ## Catatan Penting
@@ -74,4 +74,4 @@ Lalu aktifkan GitHub Pages di **Settings → Pages → Deploy from a branch (`ma
 - **Mode SQLite Lokal**: Jika dijalankan di komputer lokal lewat `Mulai-FOSTRA-SQLite.bat` (`http://localhost:8787`), aplikasi tetap otomatis mendeteksi `/api/status` dan terhubung ke SQLite server lokal.
 - **Keamanan Sebelum Publik**:
   - Jangan pernah meng-upload file `fostra.sqlite`, backup `.json`/`.sql`, atau file `.xlsx` berisi data asli ke repository publik.
-  - Kode ini masih menampilkan accordion akun demo di halaman login dan memakai validasi hash di sisi klien (bukan keamanan server). Pertimbangkan memakai repository **Private** (catatan: GitHub Pages di akun gratis membutuhkan repo publik) atau menghapus bagian akun demo sebelum dipublikasikan secara luas.
+  - **Peringatan Privasi Penting**: Karena data 17 akun anggota (termasuk email, nomor HP, dan alamat) tersimpan langsung di `core.js`, **jangan gunakan repository publik** jika tidak ingin data pribadi anggota dapat dibaca siapa saja di internet. Perlu diingat pula bahwa GitHub Pages pada akun gratis membutuhkan repository publik.
